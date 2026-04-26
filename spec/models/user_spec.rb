@@ -20,4 +20,11 @@ RSpec.describe User, type: :model do
     expect(local.email).to eq("local@song-sync.invalid")
     expect(User.local).to eq(local)
   end
+
+  it "exposes user-scoped associations" do
+    user = create(:user)
+    expect(user.service_accounts).to be_empty
+    expect(user.canonical_playlists).to be_empty
+    expect(user.sync_runs).to be_empty
+  end
 end
