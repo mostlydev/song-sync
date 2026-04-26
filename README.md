@@ -1,24 +1,44 @@
-# README
+# song-sync
 
-This README would normally document whatever steps are necessary to get the
-application up and running.
+Additive playlist sync for Spotify, YouTube Music, and Pandora.
 
-Things you may want to cover:
+See `docs/superpowers/specs/2026-04-23-song-sync-design.md` for the design and `docs/superpowers/plans/2026-04-23-song-sync-phase-1-foundation.md` for the current implementation plan.
 
-* Ruby version
+## Phase 1 Setup
 
-* System dependencies
+This project uses Ruby 4.0.3. On this machine, Homebrew's Ruby must be first on `PATH`:
 
-* Configuration
+```bash
+export PATH=/opt/homebrew/opt/ruby/bin:$PATH
+```
 
-* Database creation
+Then install dependencies and prepare the database:
 
-* Database initialization
+```bash
+bundle install
+bin/rails db:create db:migrate
+cp .env.example .env
+```
 
-* How to run the test suite
+Fill in `SPOTIFY_CLIENT_ID` in `.env`. The default `SPOTIFY_REDIRECT_URI` is:
 
-* Services (job queues, cache servers, search engines, etc.)
+```text
+http://localhost:3000/callback/spotify
+```
 
-* Deployment instructions
+## Local Spotify Smoke
 
-* ...
+The rake commands use the same Rails service objects that later API endpoints and jobs will call.
+
+```bash
+bin/rails 'song_sync:auth[local,spotify]'
+bin/rails 'song_sync:list_playlists[local,spotify]'
+```
+
+The auth task prints a Spotify authorization URL, prompts for the `code` query parameter from the redirect, and saves encrypted credentials for the local user.
+
+## Verification
+
+```bash
+bin/rspec
+```
