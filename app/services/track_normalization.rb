@@ -1,5 +1,5 @@
 class TrackNormalization
-  REMASTER_RE = /\s*[\(\[][^\(\[\)\]]*(remaster|remastered|deluxe|expanded|anniversary|version|edition|mono|stereo)[^\(\[\)\]]*[\)\]]/i
+  REMASTER_RE = /\s*[\(\[][^\(\[\)\]]*(remaster|remastered|deluxe|expanded|anniversary|version|edition|mono|stereo|clean|explicit)[^\(\[\)\]]*[\)\]]/i
   FEAT_RE = /\s*[\(\[](?:feat\.?|featuring)\s[^\)\]]*[\)\]]/i
 
   def self.normalize_title(title)
