@@ -10,7 +10,21 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_04_26_220601) do
+ActiveRecord::Schema[8.1].define(version: 2026_04_26_220927) do
+  create_table "canonical_tracks", force: :cascade do |t|
+    t.string "album"
+    t.string "artist", null: false
+    t.datetime "created_at", null: false
+    t.integer "duration_ms"
+    t.string "isrc"
+    t.text "metadata"
+    t.string "normalized_key"
+    t.string "title", null: false
+    t.datetime "updated_at", null: false
+    t.index ["isrc"], name: "index_canonical_tracks_on_isrc"
+    t.index ["normalized_key"], name: "index_canonical_tracks_on_normalized_key"
+  end
+
   create_table "service_accounts", force: :cascade do |t|
     t.datetime "created_at", null: false
     t.text "credentials"
@@ -26,6 +40,17 @@ ActiveRecord::Schema[8.1].define(version: 2026_04_26_220601) do
     t.index ["user_id"], name: "index_service_accounts_on_user_id"
   end
 
+  create_table "track_mappings", force: :cascade do |t|
+    t.integer "canonical_track_id", null: false
+    t.datetime "created_at", null: false
+    t.string "external_id", null: false
+    t.text "raw_metadata"
+    t.string "service", null: false
+    t.datetime "updated_at", null: false
+    t.index ["canonical_track_id"], name: "index_track_mappings_on_canonical_track_id"
+    t.index ["service", "external_id"], name: "index_track_mappings_on_service_and_external_id", unique: true
+  end
+
   create_table "users", force: :cascade do |t|
     t.datetime "created_at", null: false
     t.string "email", null: false
@@ -35,4 +60,5 @@ ActiveRecord::Schema[8.1].define(version: 2026_04_26_220601) do
   end
 
   add_foreign_key "service_accounts", "users"
+  add_foreign_key "track_mappings", "canonical_tracks"
 end
