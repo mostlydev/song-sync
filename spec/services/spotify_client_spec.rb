@@ -79,6 +79,24 @@ RSpec.describe SpotifyClient, vcr: true do
     end
   end
 
+  describe "token refresh", vcr: false do
+    it "refreshes expired credentials before a request" do
+      expired = create(:service_account, user: user, service: "spotify",
+        credentials: { access_token: "old", refresh_token: "refresh", expires_at: 1.hour.ago.to_i })
+
+      stub_request(:post, "https://accounts.spotify.com/api/token")
+        .to_return(status: 200, body: { access_token: "new", expires_in: 3600 }.to_json,
+                   headers: { "Content-Type" => "application/json" })
+      stub_request(:get, "https://api.spotify.com/v1/me/playlists?limit=50")
+        .with(headers: { "Authorization" => "Bearer new" })
+        .to_return(status: 200, body: { items: [], next: nil }.to_json,
+                   headers: { "Content-Type" => "application/json" })
+
+      SpotifyClient.new(service_account: expired, client_id: "cid").list_playlists
+      expect(expired.reload.credentials["access_token"]).to eq("new")
+    end
+  end
+
   def stub_spotify_get(path, body)
     stub_spotify_url("https://api.spotify.com/v1#{path}", body)
   end
