@@ -9,7 +9,7 @@ module Matching
 
       jaccard = (tokens_a & tokens_b).size.to_f / (tokens_a | tokens_b).size
       containment_bonus = ordered_containment_bonus(tokens_a, tokens_b)
-      [jaccard + containment_bonus, 1.0].min
+      [ jaccard + containment_bonus, 1.0 ].min
     end
 
     def artist_overlap(a, b)
@@ -22,7 +22,7 @@ module Matching
       shared = tokens_a & tokens_b
       return 0.0 if tokens_a.empty? || tokens_b.empty?
 
-      shared.size.to_f / [tokens_a.size, tokens_b.size].min
+      shared.size.to_f / [ tokens_a.size, tokens_b.size ].min
     end
 
     def tokenize(value)
@@ -34,7 +34,7 @@ module Matching
     end
 
     def ordered_containment_bonus(tokens_a, tokens_b)
-      shorter, longer = [tokens_a, tokens_b].sort_by(&:size)
+      shorter, longer = [ tokens_a, tokens_b ].sort_by(&:size)
       return 0.0 if shorter.empty?
 
       contained = (shorter - (shorter - longer)).size == shorter.size
