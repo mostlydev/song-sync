@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_04_26_222003) do
+ActiveRecord::Schema[8.1].define(version: 2026_04_26_223152) do
   create_table "canonical_playlist_tracks", force: :cascade do |t|
     t.integer "canonical_playlist_id", null: false
     t.integer "canonical_track_id", null: false
@@ -115,6 +115,51 @@ ActiveRecord::Schema[8.1].define(version: 2026_04_26_222003) do
     t.index ["user_id"], name: "index_service_accounts_on_user_id"
   end
 
+  create_table "sync_actions", force: :cascade do |t|
+    t.string "action_type"
+    t.integer "canonical_playlist_id"
+    t.integer "canonical_track_id"
+    t.datetime "created_at", null: false
+    t.text "error_message"
+    t.string "external_id"
+    t.string "service"
+    t.string "status"
+    t.integer "sync_run_id", null: false
+    t.datetime "updated_at", null: false
+    t.integer "user_id", null: false
+    t.index ["canonical_playlist_id"], name: "index_sync_actions_on_canonical_playlist_id"
+    t.index ["canonical_track_id"], name: "index_sync_actions_on_canonical_track_id"
+    t.index ["sync_run_id"], name: "index_sync_actions_on_sync_run_id"
+    t.index ["user_id"], name: "index_sync_actions_on_user_id"
+  end
+
+  create_table "sync_run_services", force: :cascade do |t|
+    t.integer "added_tracks_count"
+    t.datetime "created_at", null: false
+    t.integer "created_playlists_count"
+    t.text "error_message"
+    t.integer "fetched_playlists_count"
+    t.integer "fetched_tracks_count"
+    t.string "service"
+    t.string "status"
+    t.integer "sync_run_id", null: false
+    t.datetime "updated_at", null: false
+    t.index ["sync_run_id"], name: "index_sync_run_services_on_sync_run_id"
+  end
+
+  create_table "sync_runs", force: :cascade do |t|
+    t.datetime "created_at", null: false
+    t.text "error_message"
+    t.datetime "finished_at"
+    t.datetime "started_at"
+    t.string "status"
+    t.text "summary"
+    t.string "trigger"
+    t.datetime "updated_at", null: false
+    t.integer "user_id", null: false
+    t.index ["user_id"], name: "index_sync_runs_on_user_id"
+  end
+
   create_table "track_mappings", force: :cascade do |t|
     t.integer "canonical_track_id", null: false
     t.datetime "created_at", null: false
@@ -141,5 +186,11 @@ ActiveRecord::Schema[8.1].define(version: 2026_04_26_222003) do
   add_foreign_key "playlist_mappings", "canonical_playlists"
   add_foreign_key "playlist_mappings", "users"
   add_foreign_key "service_accounts", "users"
+  add_foreign_key "sync_actions", "canonical_playlists"
+  add_foreign_key "sync_actions", "canonical_tracks"
+  add_foreign_key "sync_actions", "sync_runs"
+  add_foreign_key "sync_actions", "users"
+  add_foreign_key "sync_run_services", "sync_runs"
+  add_foreign_key "sync_runs", "users"
   add_foreign_key "track_mappings", "canonical_tracks"
 end
