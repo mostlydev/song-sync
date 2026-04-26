@@ -56,6 +56,18 @@ RSpec.describe Matching::MatchResult do
     expect(result).to be_auto_apply
   end
 
+  it "auto-applies fuzzy same decisions at the fuzzy threshold (0.92)" do
+    result = described_class.new(decision: "same", confidence: 0.92, method: "fuzzy", source: source, candidate: candidate)
+
+    expect(result).to be_auto_apply
+  end
+
+  it "does not auto-apply fuzzy same decisions below 0.92" do
+    result = described_class.new(decision: "same", confidence: 0.91, method: "fuzzy", source: source, candidate: candidate)
+
+    expect(result).not_to be_auto_apply
+  end
+
   it "never auto-applies ambiguous or negative decisions" do
     ambiguous = described_class.new(decision: "ambiguous", confidence: 0.99, method: "fuzzy",
                                    source: source, candidate: candidate)

@@ -21,7 +21,8 @@ module Matching
     def auto_apply?
       case decision
       when "same"
-        confidence >= AUTO_APPLY_EXACT
+        threshold = method == "fuzzy" ? AUTO_APPLY_FUZZY : AUTO_APPLY_EXACT
+        confidence >= threshold
       when "substitute"
         confidence >= AUTO_APPLY_SUBSTITUTE
       else
