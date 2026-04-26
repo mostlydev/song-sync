@@ -21,6 +21,19 @@ namespace :song_sync do
       puts "#{playlist[:external_id]}\t#{playlist[:track_count].to_s.rjust(4)} tracks\t#{playlist[:name]}"
     end
   end
+
+  desc "Canonicalize playlists/tracks for a user+service. Usage: rails song_sync:canonicalize[local,spotify]"
+  task :canonicalize, [ :user_ref, :service ] => :environment do |_, args|
+    user = SongSyncTasks.resolve_user(args[:user_ref])
+    account = user.service_accounts.find_by!(service: args[:service])
+
+    case args[:service]
+    when "spotify"
+      SpotifyCanonicalizer.call(user: user, service_account: account)
+    else
+      abort "unknown service: #{args[:service]}"
+    end
+  end
 end
 
 module SongSyncTasks

@@ -33,9 +33,11 @@ The rake commands use the same Rails service objects that later API endpoints an
 ```bash
 bin/rails 'song_sync:auth[local,spotify]'
 bin/rails 'song_sync:list_playlists[local,spotify]'
+bin/rails 'song_sync:canonicalize[local,spotify]'
 ```
 
 The auth task prints a Spotify authorization URL, prompts for the `code` query parameter from the redirect, and saves encrypted credentials for the local user.
+The canonicalize task reads Spotify playlists and liked tracks, then populates local canonical playlist/track state. It does not write to Spotify.
 
 ## Verification
 
