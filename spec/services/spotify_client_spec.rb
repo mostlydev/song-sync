@@ -1,0 +1,112 @@
+require "rails_helper"
+
+RSpec.describe SpotifyClient, vcr: true do
+  let(:user) { create(:user) }
+  let(:account) do
+    create(:service_account, user: user, service: "spotify",
+                             credentials: {
+                               access_token: ENV.fetch("SPOTIFY_ACCESS_TOKEN", "test-access"),
+                               refresh_token: ENV.fetch("SPOTIFY_REFRESH_TOKEN", "test-refresh"),
+                               expires_at: 1.hour.from_now.to_i
+                             })
+  end
+
+  subject(:client) { described_class.new(service_account: account) }
+
+  describe "#list_playlists", vcr: { cassette_name: "spotify/list_playlists" } do
+    it "returns normalized playlist hashes and follows pagination" do
+      stub_spotify_get("/me/playlists?limit=50", {
+        items: [
+          playlist_payload(id: "playlist-1", name: "Road songs", track_count: 12)
+        ],
+        next: "https://api.spotify.com/v1/me/playlists?offset=50&limit=50"
+      })
+      stub_spotify_url("https://api.spotify.com/v1/me/playlists?offset=50&limit=50", {
+        items: [
+          playlist_payload(id: "playlist-2", name: "Kitchen songs", track_count: 8)
+        ],
+        next: nil
+      })
+
+      result = client.list_playlists
+
+      expect(result).to contain_exactly(
+        include(external_id: "playlist-1", name: "Road songs", track_count: 12, owner_id: "owner-1"),
+        include(external_id: "playlist-2", name: "Kitchen songs", track_count: 8, owner_id: "owner-1")
+      )
+    end
+  end
+
+  describe "#list_playlist_tracks", vcr: { cassette_name: "spotify/list_playlist_tracks" } do
+    it "returns normalized track hashes with external_id, title, artist, duration_ms, and isrc" do
+      stub_spotify_get("/playlists/playlist-1/tracks?limit=50", {
+        items: [
+          { track: track_payload(id: "track-1", name: "Song One", isrc: "USRC17607839") },
+          { track: nil }
+        ],
+        next: nil
+      })
+
+      tracks = client.list_playlist_tracks(playlist_external_id: "playlist-1")
+
+      expect(tracks).to contain_exactly(
+        include(
+          external_id: "track-1",
+          title: "Song One",
+          artist: "First Artist, Second Artist",
+          album: "First Album",
+          duration_ms: 241_000,
+          isrc: "USRC17607839"
+        )
+      )
+    end
+  end
+
+  describe "#liked_tracks", vcr: { cassette_name: "spotify/liked_tracks" } do
+    it "returns the user's saved tracks as normalized track hashes" do
+      stub_spotify_get("/me/tracks?limit=50", {
+        items: [
+          { track: track_payload(id: "liked-1", name: "Liked Song") }
+        ],
+        next: nil
+      })
+
+      tracks = client.liked_tracks
+
+      expect(tracks).to contain_exactly(
+        include(external_id: "liked-1", title: "Liked Song")
+      )
+    end
+  end
+
+  def stub_spotify_get(path, body)
+    stub_spotify_url("https://api.spotify.com/v1#{path}", body)
+  end
+
+  def stub_spotify_url(url, body)
+    stub_request(:get, url)
+      .with(headers: { "Authorization" => "Bearer test-access" })
+      .to_return(status: 200, body: body.to_json, headers: { "Content-Type" => "application/json" })
+  end
+
+  def playlist_payload(id:, name:, track_count:)
+    {
+      id: id,
+      name: name,
+      description: "#{name} description",
+      tracks: { total: track_count },
+      owner: { id: "owner-1" }
+    }
+  end
+
+  def track_payload(id:, name:, isrc: "USRC17607840")
+    {
+      id: id,
+      name: name,
+      artists: [ { name: "First Artist" }, { name: "Second Artist" } ],
+      album: { name: "First Album" },
+      duration_ms: 241_000,
+      external_ids: { isrc: isrc }
+    }
+  end
+end
