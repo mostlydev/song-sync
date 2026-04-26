@@ -111,6 +111,9 @@ Important Phase 2 interpretation:
 
 - `match_cache` is a cross-service decision table. Phase 2 should build and test the writer path with fake service pairs, but Spotify-only canonicalization does not need to write cache entries for internal "Spotify track to canonical track" resolution.
 - Canonicalization dedupes Spotify tracks using existing `track_mappings` first, then deterministic identity against existing `canonical_tracks` using the same track features. If no confident match exists, it creates a new `canonical_track`.
+- Phase 2 never writes `MatchReview`. If `CanonicalTrackResolver` gets an ambiguous, negative, or otherwise non-auto-apply result, it creates a new `CanonicalTrack` instead of queueing review. Human review is Phase 4.
+- Liked tracks are represented as one pseudo-playlist per user. For Spotify, use `PlaylistMapping(service: "spotify", external_id: "liked")`, `CanonicalPlaylist#name = "Liked Songs"`, and `is_liked: true`.
+- `PlaylistMapping#last_seen_snapshot_hash` is the SHA-256 hex digest of sorted external track IDs for that remote playlist. Use the same rule for the liked pseudo-playlist.
 
 ---
 
@@ -144,6 +147,13 @@ Expected: constants missing.
 Define `Matching::TrackPayload` as a small immutable value object. Accept keyword args plus `.from_hash(service:, hash:)`.
 
 Define `Matching::MatchResult` with `AUTO_APPLY_EXACT = 0.97`, `AUTO_APPLY_FUZZY = 0.92`, `AUTO_APPLY_SUBSTITUTE = 0.95`, `REVIEW_FLOOR = 0.75`, and `#auto_apply?`.
+
+`#auto_apply?` is decision-aware:
+
+- `decision == "same"` requires `confidence >= AUTO_APPLY_EXACT`.
+- `decision == "substitute"` requires `confidence >= AUTO_APPLY_SUBSTITUTE`.
+- `decision == "ambiguous"` is always false.
+- `decision == "negative"` is always false.
 
 - [ ] **Step 4: Run, expect PASS**
 
@@ -502,12 +512,13 @@ PATH=/opt/homebrew/opt/ruby/bin:$PATH bin/rspec spec/services/canonical_track_re
 3. Build candidate payloads from plausible existing `CanonicalTrack` rows:
    - same ISRC when present,
    - same normalized key,
-   - recent/top limited fuzzy candidates by normalized title tokens.
+   - up to 50 fuzzy candidates where the canonical track's normalized title shares the source normalized title's first token.
 4. Use `Matching::MatcherCascade`.
 5. Create or reuse `CanonicalTrack`.
 6. Create `TrackMapping` with raw metadata.
 
-Do not write `match_cache` here; this is service-to-canonical identity resolution, not cross-service decision caching.
+- Do not write `match_cache` here; this is service-to-canonical identity resolution, not cross-service decision caching.
+- Do not write `MatchReview` here; non-auto-apply results create a new canonical track in Phase 2.
 
 - [ ] **Step 4: Run, expect PASS**
 
@@ -537,12 +548,13 @@ Use an injected fake Spotify client; do not call live Spotify.
 Cover:
 
 - Creates/updates a `CanonicalPlaylist` and `PlaylistMapping` for each Spotify playlist.
-- Creates a liked pseudo-playlist for `liked_tracks` with `is_liked: true`.
+- Creates a liked pseudo-playlist for `liked_tracks` with `is_liked: true`, name `"Liked Songs"`, and playlist mapping `external_id: "liked"`.
 - Resolves every playlist track through `CanonicalTrackResolver`.
 - Inserts `CanonicalPlaylistTrack` rows with `first_seen_at`, `source_service`, `source_external_id`, and `source_sync_run_id`.
 - Idempotent repeated run: no duplicate playlists, mappings, tracks, or playlist-track rows.
 - Existing playlist mapping wins over name matching.
 - Same normalized playlist name without an existing mapping does not auto-merge into an unrelated canonical playlist.
+- `last_seen_snapshot_hash` is SHA-256 of sorted external track IDs for each playlist.
 
 - [ ] **Step 2: Run, expect FAIL**
 
@@ -561,6 +573,8 @@ PATH=/opt/homebrew/opt/ruby/bin:$PATH bin/rspec spec/services/spotify_canonicali
 5. Upsert `CanonicalPlaylistTrack`.
 6. Update `PlaylistMapping#last_seen_snapshot_hash` and `#last_synced_at`.
 7. Mark sync audit rows success/failure with counts.
+
+Use `Digest::SHA256.hexdigest(sorted_external_track_ids.join("\n"))` for snapshot hashes. Empty playlists hash the empty string.
 
 Keep failure handling simple: rescue per-run, set `SyncRun#status = "failure"` and re-raise so tests and operators see the error.
 
