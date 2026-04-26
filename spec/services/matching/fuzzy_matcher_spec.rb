@@ -29,6 +29,18 @@ RSpec.describe Matching::FuzzyMatcher do
     expect(result).to be_auto_apply
   end
 
+  it "counts release hints on the source side when matching against canonical candidates" do
+    source_with_year = track(external_id: "source", title: "Sweet Child O Mine 1987", artist: "Guns N Roses",
+                             album: "Appetite for Destruction", duration_ms: 356_000)
+    candidate = track(external_id: "candidate", title: "Sweet Child O Mine", artist: "Guns N Roses",
+                      album: "Appetite for Destruction", duration_ms: 356_000)
+
+    result = described_class.call(source: source_with_year, candidates: [ candidate ])
+
+    expect(result.decision).to eq("same")
+    expect(result.confidence).to be >= 0.92
+  end
+
   it "rejects live, karaoke, sped-up, nightcore, and remix variants when source lacks those markers" do
     candidate = track(external_id: "candidate",
                       title: "Sweet Child O Mine (Live Karaoke Sped Up Nightcore Remix)",

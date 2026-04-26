@@ -42,7 +42,7 @@ module Matching
         artist: features[:artist_overlap],
         duration: duration_score(features[:duration_delta_ms]),
         album: album_score(source, candidate),
-        release_hint: release_hint_score(candidate, features)
+        release_hint: release_hint_score(source, candidate, features, source_variants)
       }
       penalty = variant_penalty(source_variants: source_variants, candidate_variants: features[:variants])
       score = weighted_score(components) - penalty
@@ -87,8 +87,10 @@ module Matching
       TrackNormalization.normalize_title(source.album) == TrackNormalization.normalize_title(candidate.album) ? 1.0 : 0.0
     end
 
-    def release_hint_score(candidate, features)
+    def release_hint_score(source, candidate, features, source_variants)
       return 1.0 if SUBSTITUTE_VARIANTS.any? { |variant| features.dig(:variants, variant) }
+      return 1.0 if SUBSTITUTE_VARIANTS.any? { |variant| source_variants[variant] }
+      return 1.0 if source.title.match?(/\b(?:19|20)\d{2}\b/)
       return 1.0 if candidate.title.match?(/\b(?:19|20)\d{2}\b/)
 
       0.0
