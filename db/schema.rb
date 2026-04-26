@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_04_26_221410) do
+ActiveRecord::Schema[8.1].define(version: 2026_04_26_222003) do
   create_table "canonical_playlist_tracks", force: :cascade do |t|
     t.integer "canonical_playlist_id", null: false
     t.integer "canonical_track_id", null: false
@@ -50,6 +50,37 @@ ActiveRecord::Schema[8.1].define(version: 2026_04_26_221410) do
     t.datetime "updated_at", null: false
     t.index ["isrc"], name: "index_canonical_tracks_on_isrc"
     t.index ["normalized_key"], name: "index_canonical_tracks_on_normalized_key"
+  end
+
+  create_table "match_caches", force: :cascade do |t|
+    t.float "confidence"
+    t.datetime "created_at", null: false
+    t.string "decision", null: false
+    t.string "external_id_a", null: false
+    t.string "external_id_b", null: false
+    t.text "features"
+    t.string "method", null: false
+    t.string "model"
+    t.datetime "resolved_at"
+    t.string "service_a", null: false
+    t.string "service_b", null: false
+    t.datetime "updated_at", null: false
+    t.index ["service_a", "external_id_a"], name: "index_match_caches_on_service_a_and_external_id_a"
+    t.index ["service_b", "external_id_b"], name: "index_match_caches_on_service_b_and_external_id_b"
+  end
+
+  create_table "match_reviews", force: :cascade do |t|
+    t.text "candidate_payload"
+    t.string "chosen_external_id"
+    t.datetime "created_at", null: false
+    t.string "source_external_id", null: false
+    t.string "source_service", null: false
+    t.string "status", default: "open", null: false
+    t.integer "sync_run_id"
+    t.string "target_service", null: false
+    t.datetime "updated_at", null: false
+    t.integer "user_id", null: false
+    t.index ["user_id"], name: "index_match_reviews_on_user_id"
   end
 
   create_table "playlist_mappings", force: :cascade do |t|
@@ -106,6 +137,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_04_26_221410) do
   add_foreign_key "canonical_playlist_tracks", "canonical_playlists"
   add_foreign_key "canonical_playlist_tracks", "canonical_tracks"
   add_foreign_key "canonical_playlists", "users"
+  add_foreign_key "match_reviews", "users"
   add_foreign_key "playlist_mappings", "canonical_playlists"
   add_foreign_key "playlist_mappings", "users"
   add_foreign_key "service_accounts", "users"
