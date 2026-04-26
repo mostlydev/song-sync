@@ -37,6 +37,12 @@ group :development, :test do
   # See https://guides.rubyonrails.org/debugging_rails_applications.html#debugging-with-the-debug-gem
   gem "debug", platforms: %i[ mri windows ], require: "debug/prelude"
 
+  gem "dotenv-rails", "~> 3.1"
+  gem "factory_bot_rails", "~> 6.4"
+  gem "rspec-rails", "~> 7.0"
+  gem "vcr", "~> 6.3"
+  gem "webmock", "~> 3.23"
+
   # Audits gems for known security defects (use config/bundler-audit.yml to ignore issues)
   gem "bundler-audit", require: false
 
@@ -46,3 +52,6 @@ group :development, :test do
   # Omakase Ruby styling [https://github.com/rails/rubocop-rails-omakase/]
   gem "rubocop-rails-omakase", require: false
 end
+
+gem "faraday", "~> 2.9"
+gem "faraday-retry", "~> 2.2"
