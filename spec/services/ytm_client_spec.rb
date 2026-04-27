@@ -37,4 +37,64 @@ RSpec.describe YtmClient do
       expect(client.service_name).to eq("ytm")
     end
   end
+
+  describe "#search_tracks" do
+    it "returns normalized search candidates from the helper" do
+      results = client.search_tracks(query: "Wonderwall", limit: 20)
+      expect(results).to be_an(Array)
+      expect(results.first).to include(:external_id, :title, :artist, :album, :duration_ms, :isrc)
+    end
+  end
+
+  describe "#create_playlist" do
+    it "returns the new external_id with the requested name preserved" do
+      result = client.create_playlist(name: "Road Trip", description: "Drive")
+      expect(result).to include(external_id: "PLcreatedfixture", name: "Road Trip")
+    end
+
+    it "passes name/description/privacy through to the helper" do
+      runner = class_double(YtmHelperRunner)
+      expect(runner).to receive(:call).with(
+        command: "create_playlist",
+        args: hash_including(name: "X", description: "Y", privacy: "PRIVATE"),
+        auth: anything
+      ).and_return({ "external_id" => "PLnew" })
+
+      described_class.new(service_account: service_account, runner: runner)
+        .create_playlist(name: "X", description: "Y")
+    end
+  end
+
+  describe "#add_tracks_to_playlist" do
+    it "returns added/duplicates counts and forwards args to helper" do
+      result = client.add_tracks_to_playlist(playlist_external_id: "PLfixture1",
+                                              track_external_ids: [ "ytmtrack1", "ytmtrack2" ])
+      expect(result).to include(added: 2, duplicates: 0)
+    end
+
+    it "no-ops on empty ids without calling helper" do
+      runner = class_double(YtmHelperRunner)
+      expect(runner).not_to receive(:call)
+
+      result = described_class.new(service_account: service_account, runner: runner)
+        .add_tracks_to_playlist(playlist_external_id: "PLfixture1", track_external_ids: [])
+
+      expect(result).to include(added: 0, duplicates: 0)
+    end
+  end
+
+  describe "#add_to_liked" do
+    it "returns the liked count" do
+      result = client.add_to_liked(track_external_ids: [ "ytmtrack1", "ytmtrack2" ])
+      expect(result).to include(liked: 2)
+    end
+
+    it "no-ops on empty ids without calling helper" do
+      runner = class_double(YtmHelperRunner)
+      expect(runner).not_to receive(:call)
+      result = described_class.new(service_account: service_account, runner: runner)
+        .add_to_liked(track_external_ids: [])
+      expect(result).to include(liked: 0)
+    end
+  end
 end

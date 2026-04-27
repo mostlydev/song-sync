@@ -25,6 +25,31 @@ class YtmClient
     Array(response["tracks"]).map { |t| symbolize_track(t) }
   end
 
+  def search_tracks(query:, limit: 20)
+    response = call_helper(command: "search_tracks", args: { query: query, limit: limit })
+    Array(response["tracks"]).map { |t| symbolize_track(t) }
+  end
+
+  def create_playlist(name:, description: nil, privacy: "PRIVATE")
+    response = call_helper(command: "create_playlist", args: { name: name, description: description, privacy: privacy })
+    { external_id: response["external_id"], name: name }
+  end
+
+  def add_tracks_to_playlist(playlist_external_id:, track_external_ids:)
+    return { added: 0, duplicates: 0 } if track_external_ids.empty?
+
+    response = call_helper(command: "add_tracks",
+                            args: { playlist_id: playlist_external_id, track_ids: track_external_ids })
+    { added: response["added"].to_i, duplicates: response["duplicates"].to_i }
+  end
+
+  def add_to_liked(track_external_ids:)
+    return { liked: 0 } if track_external_ids.empty?
+
+    response = call_helper(command: "add_to_liked", args: { track_ids: track_external_ids })
+    { liked: response["liked"].to_i }
+  end
+
   private
 
   def call_helper(command:, args: {})
