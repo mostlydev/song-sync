@@ -1,6 +1,6 @@
 class MatchCache < ApplicationRecord
   DECISIONS = %w[same substitute negative ambiguous].freeze
-  METHODS = %w[isrc normalized fuzzy llm].freeze
+  METHODS = %w[isrc normalized fuzzy llm manual].freeze
 
   serialize :features, coder: JSON
 
