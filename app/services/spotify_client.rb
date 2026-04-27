@@ -37,6 +37,19 @@ class SpotifyClient
     page(path: "/me/tracks").filter_map { |item| normalize_track(item["track"]) }
   end
 
+  def search_tracks(query:, limit: 20)
+    response = connection.get("#{BASE_URL}/search") do |request|
+      request.headers["Authorization"] = "Bearer #{access_token}"
+      request.params["q"] = query
+      request.params["type"] = "track"
+      request.params["limit"] = limit
+    end
+    raise ApiError.new(status: response.status, body: response.body) unless response.success?
+
+    body = JSON.parse(response.body)
+    Array(body.dig("tracks", "items")).filter_map { |track| normalize_track(track) }
+  end
+
   def validate!
     me_id
     true
@@ -47,7 +60,8 @@ class SpotifyClient
     true
   end
 
-  def create_playlist(name:, description: nil, public: false)
+  def create_playlist(name:, description: nil, public: false, privacy: nil)
+    public = privacy.to_s.upcase == "PUBLIC" unless privacy.nil?
     body = { name: name, public: public }
     body[:description] = description if description
 

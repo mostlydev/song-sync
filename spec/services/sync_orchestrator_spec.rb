@@ -15,10 +15,17 @@ RSpec.describe SyncOrchestrator do
   let(:spotify_client) do
     instance_double(SpotifyClient,
       service_name: "spotify",
+      supports_playlist_create?: true,
+      supports_liked_tracks?: true,
+      supports_batch_add?: true,
       validate!: true,
       list_playlists: [ spotify_playlist ],
       list_playlist_tracks: spotify_tracks,
-      liked_tracks: spotify_liked)
+      liked_tracks: spotify_liked,
+      search_tracks: [],
+      create_playlist: { external_id: "sp:created", name: "Created" },
+      add_tracks_to_playlist: { added: 0, duplicates: 0 },
+      add_to_liked: { liked: 0 })
   end
 
   let(:ytm_playlist) { { external_id: "yt:pl:1", name: "Coding", description: nil, track_count: 1, owner_id: "u" } }
@@ -31,10 +38,17 @@ RSpec.describe SyncOrchestrator do
   let(:ytm_client) do
     instance_double(YtmClient,
       service_name: "ytm",
+      supports_playlist_create?: true,
+      supports_liked_tracks?: true,
+      supports_batch_add?: true,
       validate!: true,
       list_playlists: [ ytm_playlist ],
       list_playlist_tracks: ytm_tracks,
-      liked_tracks: ytm_liked)
+      liked_tracks: ytm_liked,
+      search_tracks: [],
+      create_playlist: { external_id: "yt:created", name: "Created" },
+      add_tracks_to_playlist: { added: 0, duplicates: 0 },
+      add_to_liked: { liked: 0 })
   end
 
   def call(**overrides)
@@ -137,6 +151,103 @@ RSpec.describe SyncOrchestrator do
 
       expect { call }.not_to change { CanonicalPlaylist.exists?(pre.id) }
       expect(PlaylistMapping.exists?(service: "ytm", external_id: "yt:pre")).to eq(true)
+    end
+  end
+
+  describe "stages 7-10: write + safety controls" do
+    let(:ytm_wonderwall) do
+      { external_id: "yt:t:wonderwall", title: "Wonderwall", artist: "Oasis", album: "Morning Glory",
+        duration_ms: 258_500, isrc: "GBQCP1400108" }
+    end
+
+    before do
+      allow(spotify_client).to receive(:create_playlist).and_return({ external_id: "sp:created", name: "Created" })
+      allow(ytm_client).to receive(:create_playlist).and_return({ external_id: "yt:created", name: "Created" })
+    end
+
+    it "creates missing target playlists and writes resolved missing tracks" do
+      allow(ytm_client).to receive(:search_tracks).and_return([ ytm_wonderwall ])
+      expect(ytm_client).to receive(:create_playlist)
+        .with(name: "Road Trip", description: nil, privacy: "PRIVATE")
+        .and_return({ external_id: "yt:road", name: "Road Trip" })
+      expect(ytm_client).to receive(:add_tracks_to_playlist)
+        .with(playlist_external_id: "yt:road", track_external_ids: [ "yt:t:wonderwall" ])
+        .and_return({ added: 1, duplicates: 0 })
+
+      call
+
+      mapping = PlaylistMapping.find_by!(service: "ytm", external_id: "yt:road")
+      expect(mapping.canonical_playlist.name).to eq("Road Trip")
+      action = SyncAction.find_by!(service: "ytm", canonical_track: CanonicalTrack.find_by!(title: "Wonderwall"))
+      expect(action.status).to eq("success")
+      expect(action.action_type).to eq("add_track")
+    end
+
+    it "dry-runs missing playlist creation and track additions without remote writes" do
+      allow(ytm_client).to receive(:search_tracks).and_return([ ytm_wonderwall ])
+      expect(ytm_client).not_to receive(:create_playlist)
+      expect(ytm_client).not_to receive(:add_tracks_to_playlist)
+
+      call(dry_run: true)
+
+      expect(SyncAction.where(service: "ytm", status: "skipped", error_message: "dry_run")).to exist
+      expect(PlaylistMapping.where(service: "ytm", external_id: "yt:road")).to be_empty
+    end
+
+    it "enforces max_additions_per_run per target service" do
+      second_spotify_track = { external_id: "sp:t:2", title: "Live Forever", artist: "Oasis", album: "Definitely Maybe",
+                               duration_ms: 276_000, isrc: nil, raw: { "id" => "sp:t:2" } }
+      allow(spotify_client).to receive(:list_playlist_tracks).and_return([ spotify_tracks.first, second_spotify_track ])
+      allow(ytm_client).to receive(:search_tracks) do |query:, **|
+        if query.include?("Live Forever")
+          [ { external_id: "yt:t:live", title: "Live Forever", artist: "Oasis", duration_ms: 276_000, isrc: nil } ]
+        else
+          [ ytm_wonderwall ]
+        end
+      end
+      allow(ytm_client).to receive(:create_playlist).and_return({ external_id: "yt:road", name: "Road Trip" })
+      expect(ytm_client).to receive(:add_tracks_to_playlist)
+        .with(playlist_external_id: "yt:road", track_external_ids: [ "yt:t:wonderwall" ])
+        .and_return({ added: 1, duplicates: 0 })
+
+      call(max_additions_per_run: 1)
+
+      capped = SyncAction.find_by!(service: "ytm", status: "skipped", error_message: "max_additions_per_run cap reached")
+      expect(capped.canonical_track.title).to eq("Live Forever")
+    end
+
+    it "uses the liked-track write endpoint for liked pseudo-playlists" do
+      spotify_like = { external_id: "sp:t:like1", title: "Hey Jude", artist: "The Beatles", album: "Single",
+                       duration_ms: 431_000, isrc: nil, raw: { "id" => "sp:t:like1" } }
+      ytm_like = { external_id: "yt:t:like1", title: "Hey Jude", artist: "The Beatles", album: "Single",
+                   duration_ms: 431_000, isrc: nil }
+      allow(spotify_client).to receive(:liked_tracks).and_return([ spotify_like ])
+      allow(ytm_client).to receive(:liked_tracks).and_return([])
+      allow(ytm_client).to receive(:search_tracks) do |query:, **|
+        query.include?("Hey Jude") ? [ ytm_like ] : []
+      end
+      expect(ytm_client).to receive(:add_to_liked)
+        .with(track_external_ids: [ "yt:t:like1" ])
+        .and_return({ liked: 1 })
+
+      call
+
+      action = SyncAction.find_by!(service: "ytm", action_type: "add_liked_track", status: "success")
+      expect(action.canonical_track.title).to eq("Hey Jude")
+    end
+
+    it "keeps canonical state when a remote write fails after canonicalization" do
+      allow(ytm_client).to receive(:search_tracks).and_return([ ytm_wonderwall ])
+      allow(ytm_client).to receive(:create_playlist).and_return({ external_id: "yt:road", name: "Road Trip" })
+      allow(ytm_client).to receive(:add_tracks_to_playlist).and_raise(StandardError, "remote write boom")
+
+      expect { call }.not_to raise_error
+
+      playlist = CanonicalPlaylist.find_by!(user: user, name: "Road Trip")
+      track = CanonicalTrack.find_by!(title: "Wonderwall")
+      expect(CanonicalPlaylistTrack.where(canonical_playlist: playlist, canonical_track: track)).to exist
+      expect(SyncAction.where(service: "ytm", status: "failure", error_message: "remote write boom")).to exist
+      expect(SyncRun.last.status).to eq("partial_failure")
     end
   end
 end

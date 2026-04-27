@@ -39,6 +39,20 @@ RSpec.describe SpotifyClient, "write endpoints" do
 
       expect(me_stub).to have_been_requested.once
     end
+
+    it "accepts the uniform privacy keyword used by the orchestrator" do
+      stub_request(:get, "https://api.spotify.com/v1/me")
+        .to_return(status: 200, body: { id: "spotify-user-1" }.to_json,
+                   headers: { "Content-Type" => "application/json" })
+      stub_request(:post, "https://api.spotify.com/v1/users/spotify-user-1/playlists")
+        .with(body: hash_including("name" => "Private List", "public" => false))
+        .to_return(status: 201, body: { id: "private-playlist", name: "Private List" }.to_json,
+                   headers: { "Content-Type" => "application/json" })
+
+      result = client.create_playlist(name: "Private List", privacy: "PRIVATE")
+
+      expect(result).to include(external_id: "private-playlist")
+    end
   end
 
   describe "#add_tracks_to_playlist" do

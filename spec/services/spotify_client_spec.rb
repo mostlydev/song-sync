@@ -79,6 +79,23 @@ RSpec.describe SpotifyClient, vcr: true do
     end
   end
 
+  describe "#search_tracks", vcr: false do
+    it "returns normalized track candidates from Spotify search" do
+      stub_request(:get, "https://api.spotify.com/v1/search")
+        .with(query: hash_including("q" => "Wonderwall Oasis", "type" => "track", "limit" => "20"),
+              headers: { "Authorization" => "Bearer test-access" })
+        .to_return(status: 200, body: {
+          tracks: {
+            items: [ track_payload(id: "track-search-1", name: "Wonderwall") ]
+          }
+        }.to_json, headers: { "Content-Type" => "application/json" })
+
+      results = client.search_tracks(query: "Wonderwall Oasis", limit: 20)
+
+      expect(results).to contain_exactly(include(external_id: "track-search-1", title: "Wonderwall"))
+    end
+  end
+
   describe "token refresh", vcr: false do
     it "refreshes expired credentials before a request" do
       expired = create(:service_account, user: user, service: "spotify",
