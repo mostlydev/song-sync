@@ -26,7 +26,7 @@ RSpec.describe RateLimiter do
 
     it "yields and returns the block's value" do
       bucket = described_class.for(user_id: 99, service: "x", rate_per_second: 1000)
-      bucket.instance_variable_set(:@sleep_proc, ->(_d) {})
+      bucket.instance_variable_set(:@sleep_proc, ->(_d) { })
 
       expect(bucket.throttle { 42 }).to eq(42)
     end
