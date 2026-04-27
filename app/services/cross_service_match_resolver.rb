@@ -16,6 +16,11 @@ class CrossServiceMatchResolver < ApplicationService
     existing = TrackMapping.find_by(canonical_track: canonical_track, service: target_service)
     return Result.new(mapping: existing, reason: :existing_mapping) if existing
 
+    cached = cached_positive_mapping
+    return Result.new(mapping: cached, reason: :cached_positive) if cached
+
+    return Result.new(mapping: nil, reason: :review) if cached_ambiguous_review
+
     candidates = RemoteCandidateSearch.call(target_client: target_client, source_payload: source_payload)
     candidates = filter_fresh_negatives(candidates)
     return Result.new(mapping: nil, reason: :no_candidates) if candidates.empty?
@@ -70,6 +75,47 @@ class CrossServiceMatchResolver < ApplicationService
     candidates.reject { |c| fresh_negatives.include?(c.external_id) }
   end
 
+  def cached_positive_mapping
+    row = cached_positive_row
+    return nil unless row
+
+    TrackMapping.find_by(canonical_track: canonical_track, service: target_service) ||
+      TrackMapping.create!(
+        canonical_track: canonical_track,
+        service: target_service,
+        external_id: row.external_id_b,
+        raw_metadata: {}
+      )
+  end
+
+  def cached_positive_row
+    MatchCache
+      .where(service_a: CANONICAL_SERVICE, external_id_a: canonical_track.id.to_s, service_b: target_service)
+      .where(decision: %w[same substitute])
+      .order(confidence: :desc, resolved_at: :desc)
+      .first
+  end
+
+  def cached_ambiguous_review
+    row = MatchCache
+      .where(service_a: CANONICAL_SERVICE, external_id_a: canonical_track.id.to_s, service_b: target_service,
+             decision: "ambiguous")
+      .order(resolved_at: :desc)
+      .first
+    return nil unless row
+
+    review = find_review
+    return review if review.persisted? && review.status != "open"
+
+    review.assign_attributes(
+      candidate_payload: cached_ambiguous_payload(row),
+      status: review.status.presence || "open",
+      sync_run_id: sync_run&.id
+    )
+    review.save!
+    review
+  end
+
   def review_tier?(match)
     return false if match.candidate.nil?
     return false if match.decision == "negative"
@@ -78,18 +124,22 @@ class CrossServiceMatchResolver < ApplicationService
   end
 
   def upsert_review(match, candidates)
-    review = MatchReview.find_or_initialize_by(
-      user: user,
-      source_service: source_payload.service,
-      source_external_id: source_payload.external_id,
-      target_service: target_service
-    )
+    review = find_review
     review.assign_attributes(
       candidate_payload: review_candidate_payload(match, candidates),
       status: review.status.presence || "open",
       sync_run_id: sync_run&.id
     )
     review.save!
+  end
+
+  def find_review
+    MatchReview.find_or_initialize_by(
+      user: user,
+      source_service: source_payload.service,
+      source_external_id: source_payload.external_id,
+      target_service: target_service
+    )
   end
 
   def review_candidate_payload(match, candidates)
@@ -99,6 +149,28 @@ class CrossServiceMatchResolver < ApplicationService
       "recommended_candidate_id" => match.candidate.external_id,
       "confidence" => match.confidence,
       "method" => match.method
+    }
+  end
+
+  def cached_ambiguous_payload(row)
+    {
+      "source" => track_payload_hash(source_payload),
+      "candidates" => [ cached_candidate_payload(row) ],
+      "recommended_candidate_id" => row.external_id_b,
+      "confidence" => row.confidence,
+      "method" => row.method
+    }
+  end
+
+  def cached_candidate_payload(row)
+    {
+      "service" => row.service_b,
+      "external_id" => row.external_id_b,
+      "title" => nil,
+      "artist" => nil,
+      "album" => nil,
+      "duration_ms" => nil,
+      "isrc" => nil
     }
   end
 

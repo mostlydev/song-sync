@@ -41,6 +41,103 @@ RSpec.describe CrossServiceMatchResolver do
     expect(result.mapping.canonical_track).to eq(canonical_track)
   end
 
+  it "materializes a track_mapping from the best cached positive without searching" do
+    MatchCache.create!(
+      service_a: "canonical", external_id_a: canonical_track.id.to_s,
+      service_b: "ytm", external_id_b: "yt-low",
+      decision: "same", confidence: 0.93, method: "llm", resolved_at: 1.hour.ago
+    )
+    MatchCache.create!(
+      service_a: "canonical", external_id_a: canonical_track.id.to_s,
+      service_b: "ytm", external_id_b: "yt-high",
+      decision: "substitute", confidence: 0.98, method: "llm", resolved_at: 2.hours.ago
+    )
+    expect(target_client).not_to receive(:search_tracks)
+
+    result = call
+
+    expect(result.reason).to eq(:cached_positive)
+    expect(result.mapping).to be_persisted
+    expect(result.mapping.external_id).to eq("yt-high")
+    expect(result.mapping.canonical_track).to eq(canonical_track)
+  end
+
+  it "returns an existing mapping before consulting a cached positive" do
+    existing = TrackMapping.create!(canonical_track: canonical_track, service: "ytm", external_id: "yt-existing")
+    MatchCache.create!(
+      service_a: "canonical", external_id_a: canonical_track.id.to_s,
+      service_b: "ytm", external_id_b: "yt-cached",
+      decision: "same", confidence: 1.0, method: "manual", resolved_at: Time.current
+    )
+    expect(target_client).not_to receive(:search_tracks)
+
+    result = call
+
+    expect(result.reason).to eq(:existing_mapping)
+    expect(result.mapping).to eq(existing)
+  end
+
+  it "upserts a review from cached ambiguous verdicts without creating a mapping or searching" do
+    MatchCache.create!(
+      service_a: "canonical", external_id_a: canonical_track.id.to_s,
+      service_b: "ytm", external_id_b: "yt-review",
+      decision: "ambiguous", confidence: 0.81, method: "llm", resolved_at: Time.current,
+      features: { "model" => "claude-haiku", "prompt_hash" => "abc123" }
+    )
+    expect(target_client).not_to receive(:search_tracks)
+
+    expect { @result = call }.to change(MatchReview, :count).by(1)
+
+    review = MatchReview.last
+    expect(@result.reason).to eq(:review)
+    expect(@result.mapping).to be_nil
+    expect(TrackMapping.count).to eq(0)
+    expect(review.status).to eq("open")
+    expect(review.candidate_payload).to include(
+      "recommended_candidate_id" => "yt-review",
+      "method" => "llm",
+      "confidence" => 0.81
+    )
+    expect(review.candidates.map { |candidate| candidate.fetch("external_id") }).to eq([ "yt-review" ])
+  end
+
+  it "does not reopen a resolved review when cached ambiguous verdicts are seen again" do
+    review = MatchReview.create!(
+      user: user,
+      source_service: "canonical",
+      source_external_id: canonical_track.id.to_s,
+      target_service: "ytm",
+      candidate_payload: { candidates: [ { external_id: "yt-review" } ], recommended_candidate_id: "yt-review" },
+      status: "resolved",
+      chosen_external_id: "yt-review"
+    )
+    MatchCache.create!(
+      service_a: "canonical", external_id_a: canonical_track.id.to_s,
+      service_b: "ytm", external_id_b: "yt-review",
+      decision: "ambiguous", confidence: 0.81, method: "llm", resolved_at: Time.current
+    )
+    expect(target_client).not_to receive(:search_tracks)
+
+    result = call
+
+    expect(result.reason).to eq(:review)
+    expect(result.mapping).to be_nil
+    expect(review.reload.status).to eq("resolved")
+    expect(MatchReview.count).to eq(1)
+    expect(TrackMapping.count).to eq(0)
+  end
+
+  it "falls through to remote search when no cache row exists" do
+    expect(target_client).to receive(:search_tracks).at_least(:once).and_return([
+      { external_id: "yt1", title: "Wonderwall", artist: "Oasis", duration_ms: 258_500, isrc: nil }
+    ])
+
+    result = call
+
+    expect(result.reason).to eq(:auto_applied)
+    expect(result.mapping.external_id).to eq("yt1")
+  end
+
   it "writes a MatchReview when the cascade returns ambiguous" do
     allow(target_client).to receive(:search_tracks).and_return([
       { external_id: "yt1", title: "Wonderwall 1995", artist: "Oasis", duration_ms: 258_000, isrc: nil },
