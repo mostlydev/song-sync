@@ -6,6 +6,14 @@ RSpec.describe CrossServiceMatchResolver do
   let(:target_client) { instance_double("YtmClient", service_name: "ytm") }
   let(:sync_run) { SyncRun.create!(user: user, trigger: "manual", status: "running", started_at: Time.current) }
 
+  around do |example|
+    old_key = ENV.fetch("ANTHROPIC_API_KEY", nil)
+    ENV.delete("ANTHROPIC_API_KEY")
+    example.run
+  ensure
+    old_key.nil? ? ENV.delete("ANTHROPIC_API_KEY") : ENV["ANTHROPIC_API_KEY"] = old_key
+  end
+
   def call(**overrides)
     described_class.call(
       user: user,
@@ -206,6 +214,116 @@ RSpec.describe CrossServiceMatchResolver do
     expect(TrackMapping.count).to eq(0)
   end
 
+  it "auto-applies and caches an LLM same-recording verdict" do
+    allow(target_client).to receive(:search_tracks).and_return(ambiguous_candidates)
+    llm_client = llm_client_returning(
+      "same_recording" => true,
+      "acceptable_substitute" => false,
+      "candidate_id" => "yt1",
+      "confidence" => 0.96,
+      "reason" => "same recording"
+    )
+
+    result = call(llm_client: llm_client, llm_budget: LlmBudget.new(max: 1))
+
+    expect(result.reason).to eq(:auto_applied)
+    expect(result.match_result.method).to eq("llm")
+    expect(result.mapping.external_id).to eq("yt1")
+    cache = MatchCache.last
+    expect(cache.decision).to eq("same")
+    expect(cache.method).to eq("llm")
+    expect(cache.external_id_b).to eq("yt1")
+    expect(cache.features.fetch("prompt_hash")).to match(/\A[0-9a-f]{64}\z/)
+    expect(MatchReview.count).to eq(0)
+  end
+
+  it "writes a negative cache row for an LLM negative verdict" do
+    allow(target_client).to receive(:search_tracks).and_return(ambiguous_candidates)
+    llm_client = llm_client_returning(
+      "same_recording" => false,
+      "acceptable_substitute" => false,
+      "candidate_id" => "yt2",
+      "confidence" => 0.2,
+      "reason" => "different version"
+    )
+
+    result = call(llm_client: llm_client, llm_budget: LlmBudget.new(max: 1))
+
+    expect(result.reason).to eq(:no_match)
+    expect(result.match_result.method).to eq("llm")
+    expect(MatchReview.count).to eq(0)
+    cache = MatchCache.last
+    expect(cache.decision).to eq("negative")
+    expect(cache.method).to eq("llm")
+    expect(cache.external_id_b).to eq("yt2")
+  end
+
+  it "routes review-tier LLM verdicts to review and ambiguous cache without auto-materializing on rerun" do
+    allow(target_client).to receive(:search_tracks).and_return(ambiguous_candidates)
+    llm_client = llm_client_returning(
+      "same_recording" => false,
+      "acceptable_substitute" => true,
+      "candidate_id" => "yt2",
+      "confidence" => 0.81,
+      "reason" => "acceptable only with review"
+    )
+
+    first = call(llm_client: llm_client, llm_budget: LlmBudget.new(max: 1))
+    second = call(llm_client: llm_client, llm_budget: LlmBudget.new(max: 1))
+
+    expect(first.reason).to eq(:review)
+    expect(second.reason).to eq(:review)
+    expect(llm_client).to have_received(:complete).once
+    expect(TrackMapping.count).to eq(0)
+    expect(MatchReview.count).to eq(1)
+    review = MatchReview.last
+    expect(review.decision_features).to include("cascade", "llm")
+    expect(review.decision_features.dig("llm", "response", "acceptable_substitute")).to be(true)
+    cache = MatchCache.last
+    expect(cache.decision).to eq("ambiguous")
+    expect(cache.method).to eq("llm")
+    expect(cache.features.dig("llm_response", "acceptable_substitute")).to be(true)
+  end
+
+  it "does not consult LLM when the deterministic cascade auto-applies" do
+    allow(target_client).to receive(:search_tracks).and_return([
+      { external_id: "yt1", title: "Wonderwall", artist: "Oasis", duration_ms: 258_500, isrc: nil }
+    ])
+    llm_client = instance_double("AnthropicClient", model: "claude-test")
+    expect(llm_client).not_to receive(:complete)
+
+    result = call(llm_client: llm_client, llm_budget: LlmBudget.new(max: 1))
+
+    expect(result.reason).to eq(:auto_applied)
+    expect(result.match_result.method).to eq("normalized")
+  end
+
+  it "routes to review without LLM or cache writes when LLM budget is exhausted" do
+    allow(target_client).to receive(:search_tracks).and_return(ambiguous_candidates)
+    llm_client = instance_double("AnthropicClient", model: "claude-test")
+    expect(llm_client).not_to receive(:complete)
+
+    result = call(llm_client: llm_client, llm_budget: LlmBudget.new(max: 0))
+
+    expect(result.reason).to eq(:review)
+    review = MatchReview.last
+    expect(review.decision_features).to eq("skipped_reason" => "budget_exhausted")
+    expect(review.candidate_payload.fetch("method")).to eq("fuzzy")
+    expect(MatchCache.count).to eq(0)
+  end
+
+  it "uses Phase 3 review behavior when ANTHROPIC_API_KEY is unset and no llm_client is injected" do
+    allow(target_client).to receive(:search_tracks).and_return(ambiguous_candidates)
+
+    result = call
+
+    expect(result.reason).to eq(:review)
+    review = MatchReview.last
+    expect(review.candidate_payload.fetch("method")).to eq("fuzzy")
+    expect(review.decision_features).to be_nil
+    expect(MatchCache.count).to eq(0)
+  end
+
   it "writes a pair-level negative match_cache when a candidate exists but is rejected" do
     allow(target_client).to receive(:search_tracks).and_return([
       { external_id: "yt1", title: "Yesterday", artist: "The Beatles", duration_ms: 125_000, isrc: nil }
@@ -265,5 +383,29 @@ RSpec.describe CrossServiceMatchResolver do
 
     expect(result.reason).to eq(:auto_applied)
     expect(result.mapping.external_id).to eq("yt-good")
+  end
+
+  def ambiguous_candidates
+    [
+      { external_id: "yt1", title: "Wonderwall 1995", artist: "Oasis", duration_ms: 258_000, isrc: nil },
+      { external_id: "yt2", title: "Wonderwall 1996", artist: "Oasis", duration_ms: 258_000, isrc: nil }
+    ]
+  end
+
+  def llm_client_returning(input)
+    client = instance_double("AnthropicClient", model: "claude-test")
+    allow(client).to receive(:complete).and_return(
+      content_blocks: [
+        {
+          "type" => "tool_use",
+          "id" => "toolu_123",
+          "name" => "match_track",
+          "input" => input
+        }
+      ],
+      stop_reason: "tool_use",
+      usage: {}
+    )
+    client
   end
 end
