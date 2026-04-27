@@ -1,5 +1,10 @@
 class YtmClient
+  include ClientCapabilities
+
   SERVICE = "ytm"
+  SUPPORTS_LIKED_TRACKS = true
+  SUPPORTS_PLAYLIST_CREATE = true
+  SUPPORTS_BATCH_ADD = true
 
   def initialize(service_account:, runner: YtmHelperRunner)
     @service_account = service_account
@@ -23,6 +28,13 @@ class YtmClient
   def liked_tracks
     response = call_helper(command: "liked_tracks")
     Array(response["tracks"]).map { |t| symbolize_track(t) }
+  end
+
+  def validate!
+    response = call_helper(command: "validate_auth")
+    raise invalid_bundle(response) unless response["ok"]
+
+    true
   end
 
   def search_tracks(query:, limit: 20)
@@ -58,6 +70,13 @@ class YtmClient
 
   def auth_bundle
     @service_account.credentials || {}
+  end
+
+  def invalid_bundle(response)
+    YtmAuthorization::InvalidBundle.new(
+      reason: response["reason"] || response["error"] || "validation failed",
+      payload: response
+    )
   end
 
   def symbolize_playlist(p)

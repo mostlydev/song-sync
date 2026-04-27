@@ -1,6 +1,8 @@
 require "faraday/retry"
 
 class SpotifyClient
+  include ClientCapabilities
+
   class ApiError < StandardError
     attr_reader :status, :body
 
@@ -10,6 +12,11 @@ class SpotifyClient
       super("Spotify API error #{status}: #{body}")
     end
   end
+
+  SERVICE = "spotify"
+  SUPPORTS_LIKED_TRACKS = true
+  SUPPORTS_PLAYLIST_CREATE = true
+  SUPPORTS_BATCH_ADD = true
 
   BASE_URL = "https://api.spotify.com/v1"
 
@@ -28,6 +35,16 @@ class SpotifyClient
 
   def liked_tracks
     page(path: "/me/tracks").filter_map { |item| normalize_track(item["track"]) }
+  end
+
+  def validate!
+    me_id
+    true
+  end
+
+  def refresh!
+    refresh_access_token_if_needed!
+    true
   end
 
   def create_playlist(name:, description: nil, public: false)
