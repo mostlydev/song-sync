@@ -4,7 +4,7 @@ Additive playlist sync for Spotify, YouTube Music, and Pandora.
 
 See `docs/superpowers/specs/2026-04-23-song-sync-design.md` for the design and `docs/superpowers/plans/2026-04-23-song-sync-phase-1-foundation.md` for the current implementation plan.
 
-## Phase 1 Setup
+## Local Setup
 
 This project uses Ruby 4.0.3. On this machine, Homebrew's Ruby must be first on `PATH`:
 
@@ -20,24 +20,61 @@ bin/rails db:create db:migrate
 cp .env.example .env
 ```
 
+Prepare the Python helper environment for YouTube Music:
+
+```bash
+python3 -m venv .venv
+.venv/bin/pip install -r requirements.txt
+```
+
 Fill in `SPOTIFY_CLIENT_ID` in `.env`. The default `SPOTIFY_REDIRECT_URI` is:
 
 ```text
 http://localhost:3000/callback/spotify
 ```
 
-## Local Spotify Smoke
+## Local Auth
 
 The rake commands use the same Rails service objects that later API endpoints and jobs will call.
 
 ```bash
 bin/rails 'song_sync:auth[local,spotify]'
-bin/rails 'song_sync:list_playlists[local,spotify]'
-bin/rails 'song_sync:canonicalize[local,spotify]'
+bin/rails 'song_sync:ytm_setup[local]'
 ```
 
-The auth task prints a Spotify authorization URL, prompts for the `code` query parameter from the redirect, and saves encrypted credentials for the local user.
-The canonicalize task reads Spotify playlists and liked tracks, then populates local canonical playlist/track state. It does not write to Spotify.
+Spotify auth prints an authorization URL, prompts for the `code` query parameter from the redirect, and saves encrypted credentials for the local user.
+
+YouTube Music auth uses browser headers:
+
+1. Log in to YouTube Music in a browser.
+2. Open devtools, find an authenticated request to `music.youtube.com`, and copy the raw request headers.
+3. Run `bin/rails 'song_sync:ytm_setup[local]'`.
+4. Paste the headers into the prompt and finish with a line containing only `END`.
+
+The setup task validates the generated ytmusicapi bundle before saving encrypted credentials.
+
+## Local Sync
+
+List and canonicalize a service:
+
+```bash
+bin/rails 'song_sync:list_playlists[local,spotify]'
+bin/rails 'song_sync:canonicalize[local,spotify]'
+bin/rails 'song_sync:list_playlists[local,ytm]'
+bin/rails 'song_sync:canonicalize[local,ytm]'
+```
+
+Run the full sync loop:
+
+```bash
+bin/rails 'song_sync:run[local]'
+bin/rails 'song_sync:run[local,true,200]'
+bin/rails 'song_sync:run[local,false,5]'
+```
+
+`song_sync:run[local]` is a dry-run by default. Remote writes only happen when the second argument is the literal string `false`; any other value stays in dry-run mode. The third argument caps additions per service for that run and defaults to `200`.
+
+The current Spotify write path needs upgraded scopes. If an older Spotify token was created before playlist-write and user-library scopes were added, run `bin/rails 'song_sync:auth[local,spotify]'` again and replace the saved credentials.
 
 ## Verification
 
