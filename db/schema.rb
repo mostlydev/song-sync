@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_04_27_205200) do
+ActiveRecord::Schema[8.1].define(version: 2026_04_27_212500) do
   create_table "canonical_playlist_tracks", force: :cascade do |t|
     t.integer "canonical_playlist_id", null: false
     t.integer "canonical_track_id", null: false
@@ -152,6 +152,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_04_27_205200) do
     t.text "error_message"
     t.integer "fetched_playlists_count"
     t.integer "fetched_tracks_count"
+    t.integer "llm_calls_count", default: 0, null: false
     t.string "service"
     t.string "status"
     t.integer "sync_run_id", null: false

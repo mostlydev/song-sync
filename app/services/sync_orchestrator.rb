@@ -119,6 +119,7 @@ class SyncOrchestrator < ApplicationService
 
   def write_services(sync_run:, accounts:, service_records:)
     @additions_by_service = Hash.new(0)
+    @llm_budgets_by_service = {}
 
     accounts.each do |account|
       service_record = service_records.fetch(account.service)
@@ -129,6 +130,7 @@ class SyncOrchestrator < ApplicationService
   end
 
   def write_one_service(sync_run:, account:, service_record:)
+    budget = llm_budget_for(account.service)
     client = client_for(account)
 
     CanonicalPlaylist.where(user: @user, sync_enabled: true).find_each do |playlist|
@@ -138,8 +140,9 @@ class SyncOrchestrator < ApplicationService
       write_missing_tracks(sync_run: sync_run, playlist: playlist, mapping: mapping, tracks: missing_tracks,
                            service: account.service, client: client)
     end
+    service_record.update!(llm_calls_count: budget.consumed)
   rescue => e
-    service_record.update!(status: "failure", error_message: e.message)
+    service_record.update!(status: "failure", error_message: e.message, llm_calls_count: budget&.consumed.to_i)
   end
 
   def ensure_target_playlist(sync_run:, playlist:, service:, client:)
@@ -245,7 +248,8 @@ class SyncOrchestrator < ApplicationService
     return existing.external_id if existing
 
     result = CrossServiceMatchResolver.call(user: @user, canonical_track: track, target_service: service,
-                                            target_client: client, sync_run: sync_run)
+                                            target_client: client, sync_run: sync_run,
+                                            llm_budget: llm_budget_for(service))
     return result.mapping.external_id if result.mapping
 
     record_action(sync_run: sync_run, action_type: "resolve_track", service: service, playlist: playlist, track: track,
@@ -294,5 +298,10 @@ class SyncOrchestrator < ApplicationService
       status: status,
       error_message: error_message
     )
+  end
+
+  def llm_budget_for(service)
+    @llm_budgets_by_service ||= {}
+    @llm_budgets_by_service[service] ||= LlmBudget.new(max: ENV.fetch("MAX_LLM_CALLS_PER_SYNC", 50).to_i)
   end
 end

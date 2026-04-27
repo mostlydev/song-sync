@@ -249,5 +249,41 @@ RSpec.describe SyncOrchestrator do
       expect(SyncAction.where(service: "ytm", status: "failure", error_message: "remote write boom")).to exist
       expect(SyncRun.last.status).to eq("partial_failure")
     end
+
+    it "uses separate LlmBudget instances per target service and records consumed calls" do
+      budgets = {}
+      allow(CrossServiceMatchResolver).to receive(:call) do |**args|
+        budget = args.fetch(:llm_budget)
+        budgets[args.fetch(:target_service)] = budget
+        budget.try_consume
+        CrossServiceMatchResolver::Result.new(mapping: nil, reason: :review)
+      end
+
+      call(dry_run: true)
+
+      expect(budgets.keys).to contain_exactly("spotify", "ytm")
+      expect(budgets.fetch("spotify")).not_to eq(budgets.fetch("ytm"))
+      counts = SyncRun.last.sync_run_services.pluck(:service, :llm_calls_count).to_h
+      expect(counts).to include("spotify" => 1, "ytm" => 1)
+    end
+
+    context "when every target already has track mappings" do
+      let(:ytm_playlist) { { external_id: "yt:pl:1", name: "Road Trip", description: nil, track_count: 1, owner_id: "u" } }
+      let(:ytm_tracks) do
+        [
+          { external_id: "yt:t:wonderwall", title: "Wonderwall", artist: "Oasis", album: "Morning Glory",
+            duration_ms: 258_500, isrc: "GBQCP1400108", raw: { "id" => "yt:t:wonderwall" } }
+        ]
+      end
+
+      it "keeps llm_calls_count at zero for services with no resolver calls" do
+        expect(CrossServiceMatchResolver).not_to receive(:call)
+
+        call
+
+        counts = SyncRun.last.sync_run_services.pluck(:service, :llm_calls_count).to_h
+        expect(counts).to include("spotify" => 0, "ytm" => 0)
+      end
+    end
   end
 end
