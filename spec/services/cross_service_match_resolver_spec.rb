@@ -101,6 +101,40 @@ RSpec.describe CrossServiceMatchResolver do
     expect(review.candidates.map { |candidate| candidate.fetch("external_id") }).to eq([ "yt-review" ])
   end
 
+  it "preserves the existing review's full candidate_payload when a cached ambiguous row touches it" do
+    full_payload = {
+      "source" => { "service" => "canonical", "external_id" => canonical_track.id.to_s },
+      "candidates" => [
+        { "external_id" => "yt1", "title" => "Wonderwall", "artist" => "Oasis" },
+        { "external_id" => "yt2", "title" => "Wonderwall (Live)", "artist" => "Oasis" },
+        { "external_id" => "yt3", "title" => "Wonderwall (Cover)", "artist" => "Other" }
+      ],
+      "recommended_candidate_id" => "yt2",
+      "method" => "llm",
+      "confidence" => 0.83
+    }
+    MatchReview.create!(
+      user: user,
+      source_service: "canonical",
+      source_external_id: canonical_track.id.to_s,
+      target_service: "ytm",
+      candidate_payload: full_payload,
+      status: "open"
+    )
+    MatchCache.create!(
+      service_a: "canonical", external_id_a: canonical_track.id.to_s,
+      service_b: "ytm", external_id_b: "yt2",
+      decision: "ambiguous", confidence: 0.83, method: "llm", resolved_at: Time.current
+    )
+
+    result = call
+
+    expect(result.reason).to eq(:review)
+    review = MatchReview.last
+    expect(review.candidates.size).to eq(3)
+    expect(review.recommended_candidate&.fetch("external_id")).to eq("yt2")
+  end
+
   it "does not reopen a resolved review when cached ambiguous verdicts are seen again" do
     review = MatchReview.create!(
       user: user,

@@ -107,11 +107,9 @@ class CrossServiceMatchResolver < ApplicationService
     review = find_review
     return review if review.persisted? && review.status != "open"
 
-    review.assign_attributes(
-      candidate_payload: cached_ambiguous_payload(row),
-      status: review.status.presence || "open",
-      sync_run_id: sync_run&.id
-    )
+    attrs = { status: review.status.presence || "open", sync_run_id: sync_run&.id }
+    attrs[:candidate_payload] = cached_ambiguous_payload(row) unless review.persisted?
+    review.assign_attributes(attrs)
     review.save!
     review
   end
