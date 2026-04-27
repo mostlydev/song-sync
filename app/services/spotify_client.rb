@@ -1,6 +1,16 @@
 require "faraday/retry"
 
 class SpotifyClient
+  class ApiError < StandardError
+    attr_reader :status, :body
+
+    def initialize(status:, body:)
+      @status = status
+      @body = body
+      super("Spotify API error #{status}: #{body}")
+    end
+  end
+
   BASE_URL = "https://api.spotify.com/v1"
 
   def initialize(service_account:, client_id: ENV["SPOTIFY_CLIENT_ID"])
@@ -31,7 +41,7 @@ class SpotifyClient
         request.headers["Authorization"] = "Bearer #{access_token}"
       end
 
-      raise "Spotify API error #{response.status}: #{response.body}" unless response.success?
+      raise ApiError.new(status: response.status, body: response.body) unless response.success?
 
       body = JSON.parse(response.body)
       items.concat(body["items"] || [])

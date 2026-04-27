@@ -38,7 +38,15 @@ class SpotifyCanonicalizer < ApplicationService
 
     @client.list_playlists.each do |playlist_hash|
       fetched_playlists += 1
-      tracks = @client.list_playlist_tracks(playlist_external_id: playlist_hash[:external_id])
+      tracks =
+        begin
+          @client.list_playlist_tracks(playlist_external_id: playlist_hash[:external_id])
+        rescue SpotifyClient::ApiError => e
+          raise unless e.status == 403
+
+          Rails.logger.warn("Skipping playlist #{playlist_hash[:external_id]} (#{playlist_hash[:name].inspect}) — 403 Forbidden")
+          next
+        end
       fetched_tracks += tracks.size
 
       mapping, created = upsert_playlist(playlist_hash: playlist_hash, is_liked: false)

@@ -107,6 +107,35 @@ RSpec.describe SpotifyCanonicalizer do
     expect(run.sync_run_services.first.status).to eq("success")
   end
 
+  it "skips playlists that return 403 Forbidden and continues" do
+    forbidden_playlist = { external_id: "sp:pl:forbidden", name: "Editorial", description: nil, track_count: 0, owner_id: "spotify" }
+    partial_client = instance_double("SpotifyClient", list_playlists: [ forbidden_playlist, road_trip_playlist ], liked_tracks: [])
+    allow(partial_client).to receive(:list_playlist_tracks).with(playlist_external_id: "sp:pl:forbidden")
+      .and_raise(SpotifyClient::ApiError.new(status: 403, body: %({"error":{"status":403}})))
+    allow(partial_client).to receive(:list_playlist_tracks).with(playlist_external_id: "sp:pl:1")
+      .and_return(road_trip_tracks)
+
+    expect {
+      described_class.call(user: user, service_account: service_account, client: partial_client)
+    }.not_to raise_error
+
+    expect(CanonicalPlaylist.where(user: user, name: "Editorial")).to be_empty
+    expect(CanonicalPlaylist.where(user: user, name: "Road Trip")).to be_present
+    expect(SyncRun.last.status).to eq("success")
+  end
+
+  it "still re-raises non-403 ApiErrors" do
+    failing_client = instance_double("SpotifyClient", list_playlists: [ road_trip_playlist ], liked_tracks: [])
+    allow(failing_client).to receive(:list_playlist_tracks)
+      .and_raise(SpotifyClient::ApiError.new(status: 500, body: "boom"))
+
+    expect {
+      described_class.call(user: user, service_account: service_account, client: failing_client)
+    }.to raise_error(SpotifyClient::ApiError)
+
+    expect(SyncRun.last.status).to eq("failure")
+  end
+
   it "marks sync run as failure and re-raises when client errors" do
     failing_client = instance_double("SpotifyClient",
       list_playlists: [ road_trip_playlist ],
