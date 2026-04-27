@@ -31,4 +31,29 @@ RSpec.describe MatchReview, type: :model do
       "skipped_reason" => nil
     )
   end
+
+  it "exposes plural candidate_payload helpers" do
+    review = MatchReview.create!(
+      user: user,
+      source_service: "canonical",
+      source_external_id: "track-1",
+      target_service: "ytm",
+      candidate_payload: {
+        source: { service: "canonical", external_id: "track-1", title: "Wonderwall" },
+        candidates: [
+          { external_id: "yt1", title: "Wonderwall 1995" },
+          { external_id: "yt2", title: "Wonderwall 1996" }
+        ],
+        recommended_candidate_id: "yt2",
+        method: "fuzzy",
+        confidence: 0.81
+      }
+    ).reload
+
+    expect(review.source).to eq("service" => "canonical", "external_id" => "track-1", "title" => "Wonderwall")
+    expect(review.candidates.map { |candidate| candidate.fetch("external_id") }).to eq(%w[yt1 yt2])
+    expect(review.recommended_candidate).to eq("external_id" => "yt2", "title" => "Wonderwall 1996")
+    expect(review.candidate_id_present?("yt1")).to be(true)
+    expect(review.candidate_id_present?("missing")).to be(false)
+  end
 end

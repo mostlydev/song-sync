@@ -52,6 +52,25 @@ RSpec.describe CrossServiceMatchResolver do
     expect(review.user).to eq(user)
     expect(review.target_service).to eq("ytm")
     expect(review.status).to eq("open")
+    expect(review.source).to include(
+      "service" => "canonical",
+      "external_id" => canonical_track.id.to_s,
+      "title" => "Wonderwall",
+      "artist" => "Oasis",
+      "duration_ms" => 258_000
+    )
+    expect(review.candidates.map { |candidate| candidate.fetch("external_id") }).to eq(%w[yt1 yt2])
+    expect(review.recommended_candidate).to include(
+      "external_id" => "yt1",
+      "title" => "Wonderwall 1995",
+      "artist" => "Oasis",
+      "duration_ms" => 258_000
+    )
+    expect(review.candidate_payload).to include(
+      "recommended_candidate_id" => "yt1",
+      "method" => "fuzzy"
+    )
+    expect(review.candidate_payload.fetch("confidence")).to be >= Matching::MatchResult::REVIEW_FLOOR
     expect(MatchCache.count).to eq(0)
     expect(TrackMapping.count).to eq(0)
   end

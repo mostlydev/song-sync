@@ -31,7 +31,7 @@ class CrossServiceMatchResolver < ApplicationService
       )
       Result.new(mapping: mapping, reason: :auto_applied, match_result: match)
     elsif review_tier?(match)
-      upsert_review(match)
+      upsert_review(match, candidates)
       Result.new(mapping: nil, reason: :review, match_result: match)
     else
       cache_negative(match)
@@ -77,7 +77,7 @@ class CrossServiceMatchResolver < ApplicationService
     match.confidence >= Matching::MatchResult::REVIEW_FLOOR && !match.auto_apply?
   end
 
-  def upsert_review(match)
+  def upsert_review(match, candidates)
     review = MatchReview.find_or_initialize_by(
       user: user,
       source_service: source_payload.service,
@@ -85,26 +85,32 @@ class CrossServiceMatchResolver < ApplicationService
       target_service: target_service
     )
     review.assign_attributes(
-      candidate_payload: review_candidate_payload(match),
+      candidate_payload: review_candidate_payload(match, candidates),
       status: review.status.presence || "open",
       sync_run_id: sync_run&.id
     )
     review.save!
   end
 
-  def review_candidate_payload(match)
+  def review_candidate_payload(match, candidates)
     {
-      "candidate" => {
-        "external_id" => match.candidate.external_id,
-        "title" => match.candidate.title,
-        "artist" => match.candidate.artist,
-        "album" => match.candidate.album,
-        "duration_ms" => match.candidate.duration_ms,
-        "isrc" => match.candidate.isrc
-      },
+      "source" => track_payload_hash(source_payload),
+      "candidates" => candidates.map { |candidate| track_payload_hash(candidate) },
+      "recommended_candidate_id" => match.candidate.external_id,
       "confidence" => match.confidence,
-      "method" => match.method,
-      "features" => match.features
+      "method" => match.method
+    }
+  end
+
+  def track_payload_hash(payload)
+    {
+      "service" => payload.service,
+      "external_id" => payload.external_id,
+      "title" => payload.title,
+      "artist" => payload.artist,
+      "album" => payload.album,
+      "duration_ms" => payload.duration_ms,
+      "isrc" => payload.isrc
     }
   end
 
