@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_04_26_223152) do
+ActiveRecord::Schema[8.1].define(version: 2026_04_27_000001) do
   create_table "canonical_playlist_tracks", force: :cascade do |t|
     t.integer "canonical_playlist_id", null: false
     t.integer "canonical_track_id", null: false
@@ -133,6 +133,17 @@ ActiveRecord::Schema[8.1].define(version: 2026_04_26_223152) do
     t.index ["user_id"], name: "index_sync_actions_on_user_id"
   end
 
+  create_table "sync_locks", force: :cascade do |t|
+    t.datetime "acquired_at", null: false
+    t.datetime "created_at", null: false
+    t.datetime "expires_at", null: false
+    t.string "holder_id", null: false
+    t.datetime "updated_at", null: false
+    t.integer "user_id", null: false
+    t.index ["expires_at"], name: "index_sync_locks_on_expires_at"
+    t.index ["user_id"], name: "index_sync_locks_on_user_id", unique: true
+  end
+
   create_table "sync_run_services", force: :cascade do |t|
     t.integer "added_tracks_count"
     t.datetime "created_at", null: false
@@ -190,6 +201,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_04_26_223152) do
   add_foreign_key "sync_actions", "canonical_tracks"
   add_foreign_key "sync_actions", "sync_runs"
   add_foreign_key "sync_actions", "users"
+  add_foreign_key "sync_locks", "users"
   add_foreign_key "sync_run_services", "sync_runs"
   add_foreign_key "sync_runs", "users"
   add_foreign_key "track_mappings", "canonical_tracks"
