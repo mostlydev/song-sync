@@ -80,6 +80,16 @@ namespace :song_sync do
            ReviewQueue::Resolver::Conflict => e
       abort e.message
     end
+
+    desc "Reject a match review's recommended candidate. Usage: rails song_sync:review:reject[42]"
+    task :reject, [ :id ] => :environment do |_, args|
+      abort "missing review id" if args[:id].blank?
+
+      review = ReviewQueue::Rejector.call(review_id: args[:id])
+      puts "Rejected match_review #{review.id}"
+    rescue ReviewQueue::Rejector::AlreadyClosed, ReviewQueue::Rejector::NoRecommendedCandidate => e
+      abort e.message
+    end
   end
 end
 

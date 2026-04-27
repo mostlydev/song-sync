@@ -12,6 +12,7 @@ RSpec.describe "song_sync rake tasks" do
       song_sync:ytm_setup
       song_sync:canonicalize
       song_sync:review:list
+      song_sync:review:reject
       song_sync:review:resolve
       song_sync:review:show
     ].each { |name| Rake::Task[name].reenable }
@@ -194,6 +195,45 @@ RSpec.describe "song_sync rake tasks" do
       )
 
       expect { Rake::Task["song_sync:review:resolve"].invoke(review.id.to_s, "missing") }
+        .to raise_error(SystemExit)
+    end
+  end
+
+  describe "song_sync:review:reject" do
+    let(:user) { User.local }
+
+    it "rejects a review and prints a friendly success message" do
+      track = create(:canonical_track, title: "Wonderwall", artist: "Oasis")
+      review = MatchReview.create!(
+        user: user,
+        source_service: "canonical",
+        source_external_id: track.id.to_s,
+        target_service: "ytm",
+        candidate_payload: {
+          "candidates" => [ { "external_id" => "yt1", "title" => "Wonderwall", "artist" => "Oasis" } ],
+          "recommended_candidate_id" => "yt1"
+        },
+        status: "open"
+      )
+
+      output = capture_stdout { Rake::Task["song_sync:review:reject"].invoke(review.id.to_s) }
+
+      expect(output).to include("Rejected match_review #{review.id}")
+      expect(review.reload.status).to eq("rejected")
+    end
+
+    it "aborts when the review cannot be rejected" do
+      track = create(:canonical_track, title: "Wonderwall", artist: "Oasis")
+      review = MatchReview.create!(
+        user: user,
+        source_service: "canonical",
+        source_external_id: track.id.to_s,
+        target_service: "ytm",
+        candidate_payload: { "candidates" => [], "recommended_candidate_id" => nil },
+        status: "open"
+      )
+
+      expect { Rake::Task["song_sync:review:reject"].invoke(review.id.to_s) }
         .to raise_error(SystemExit)
     end
   end
