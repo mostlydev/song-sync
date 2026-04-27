@@ -37,7 +37,8 @@
 
 # Project Python virtualenv.
 /.venv/
+__pycache__/
+*.py[cod]
 
 # Claude Code runtime artifacts.
 /.claude/scheduled_tasks.lock
-
