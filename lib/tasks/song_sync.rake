@@ -52,6 +52,23 @@ namespace :song_sync do
       max_additions_arg: args[:max_additions]
     )
   end
+
+  namespace :review do
+    desc "List open match reviews for a user. Usage: rails song_sync:review:list[local]"
+    task :list, [ :user_ref ] => :environment do |_, args|
+      user = SongSyncTasks.resolve_user(args[:user_ref])
+      reviews = ReviewQueue::List.call(user: user)
+      SongSyncTasks.print_review_list(reviews)
+    end
+
+    desc "Show a match review by id. Usage: rails song_sync:review:show[42]"
+    task :show, [ :id ] => :environment do |_, args|
+      review = ReviewQueue::Show.call(id: args[:id], include_closed: true)
+      abort "no match_review with id=#{args[:id]}" if review.nil?
+
+      SongSyncTasks.print_review_detail(review)
+    end
+  end
 end
 
 module SongSyncTasks
@@ -141,5 +158,42 @@ module SongSyncTasks
 
   def required_env(name)
     ENV[name].presence || abort("missing required env: #{name}")
+  end
+
+  def print_review_list(reviews)
+    if reviews.empty?
+      puts "No open reviews."
+      return
+    end
+
+    reviews.each do |review|
+      recommended = review.recommended_candidate || {}
+      title = recommended["title"].to_s.empty? ? "(no title)" : recommended["title"]
+      artist = recommended["artist"].to_s.empty? ? "(no artist)" : recommended["artist"]
+      confidence = review.candidate_payload.is_a?(Hash) ? review.candidate_payload["confidence"] : nil
+      method = review.candidate_payload.is_a?(Hash) ? review.candidate_payload["method"] : nil
+      puts [
+        review.id.to_s.rjust(5),
+        review.target_service.to_s.ljust(8),
+        format("%.2f", confidence.to_f),
+        (method || "?").to_s.ljust(8),
+        "#{title} - #{artist}"
+      ].join("  ")
+    end
+  end
+
+  def print_review_detail(review)
+    require "json"
+    puts JSON.pretty_generate(
+      "id" => review.id,
+      "user_id" => review.user_id,
+      "status" => review.status,
+      "source_service" => review.source_service,
+      "source_external_id" => review.source_external_id,
+      "target_service" => review.target_service,
+      "chosen_external_id" => review.chosen_external_id,
+      "candidate_payload" => review.candidate_payload,
+      "decision_features" => review.decision_features
+    )
   end
 end

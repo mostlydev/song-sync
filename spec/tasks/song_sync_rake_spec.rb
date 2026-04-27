@@ -11,6 +11,8 @@ RSpec.describe "song_sync rake tasks" do
       song_sync:run
       song_sync:ytm_setup
       song_sync:canonicalize
+      song_sync:review:list
+      song_sync:review:show
     ].each { |name| Rake::Task[name].reenable }
   end
 
@@ -97,5 +99,73 @@ RSpec.describe "song_sync rake tasks" do
 
       Rake::Task["song_sync:canonicalize"].invoke(user.id.to_s, "ytm")
     end
+  end
+
+  describe "song_sync:review:list" do
+    let(:user) { User.local }
+
+    it "prints id, target, confidence, method, and recommended title/artist for open reviews" do
+      MatchReview.create!(
+        user: user,
+        source_service: "canonical",
+        source_external_id: "1",
+        target_service: "ytm",
+        candidate_payload: {
+          "candidates" => [ { "external_id" => "yt1", "title" => "Wonderwall", "artist" => "Oasis" } ],
+          "recommended_candidate_id" => "yt1",
+          "confidence" => 0.83,
+          "method" => "llm"
+        },
+        status: "open"
+      )
+
+      output = capture_stdout { Rake::Task["song_sync:review:list"].invoke("local") }
+
+      expect(output).to match(/ytm/)
+      expect(output).to match(/0\.83/)
+      expect(output).to match(/llm/)
+      expect(output).to include("Wonderwall - Oasis")
+    end
+
+    it "prints a friendly message when there are no open reviews" do
+      output = capture_stdout { Rake::Task["song_sync:review:list"].invoke("local") }
+      expect(output).to match(/No open reviews/)
+    end
+  end
+
+  describe "song_sync:review:show" do
+    let(:user) { User.local }
+
+    it "prints a JSON dump of the review including decision_features" do
+      review = MatchReview.create!(
+        user: user,
+        source_service: "canonical",
+        source_external_id: "1",
+        target_service: "ytm",
+        candidate_payload: { "candidates" => [], "recommended_candidate_id" => nil },
+        decision_features: { "skipped_reason" => "budget_exhausted" },
+        status: "open"
+      )
+
+      output = capture_stdout { Rake::Task["song_sync:review:show"].invoke(review.id.to_s) }
+
+      expect(output).to include("\"id\": #{review.id}")
+      expect(output).to include("\"status\": \"open\"")
+      expect(output).to include("\"skipped_reason\": \"budget_exhausted\"")
+    end
+
+    it "aborts with a clear message when the id is unknown" do
+      expect { Rake::Task["song_sync:review:show"].invoke("999999") }
+        .to raise_error(SystemExit)
+    end
+  end
+
+  def capture_stdout
+    original = $stdout
+    $stdout = StringIO.new
+    yield
+    $stdout.string
+  ensure
+    $stdout = original
   end
 end
