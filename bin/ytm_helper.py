@@ -71,20 +71,84 @@ def load_fixture(command: str) -> dict | None:
         return json.load(fh)
 
 
+def build_ytmusic(auth: dict):
+    """Instantiate ytmusicapi.YTMusic from our stored bundle shape.
+
+    The bundle has ``auth_type`` (``"browser"`` or ``"oauth"``) and ``auth_json``
+    (the raw JSON content of ytmusicapi's browser.json or oauth.json file).
+    YTMusic accepts the parsed dict directly, so no on-disk credentials file
+    is required.
+    """
+    from ytmusicapi import YTMusic, OAuthCredentials
+
+    auth_dict = json.loads(auth.get("auth_json") or "{}")
+    if auth.get("auth_type") == "oauth":
+        creds = OAuthCredentials(
+            client_id=auth.get("oauth_client_id"),
+            client_secret=auth.get("oauth_client_secret"),
+        )
+        return YTMusic(auth=auth_dict, oauth_credentials=creds)
+    return YTMusic(auth=auth_dict)
+
+
+def normalize_playlist(p: dict) -> dict:
+    return {
+        "external_id": p.get("playlistId") or p.get("id"),
+        "name": p.get("title"),
+        "description": p.get("description"),
+        "track_count": p.get("count") or p.get("trackCount"),
+        "owner_id": (p.get("author") or {}).get("id") if isinstance(p.get("author"), dict) else None,
+    }
+
+
+def normalize_track(t: dict) -> dict:
+    duration_seconds = t.get("duration_seconds")
+    duration_ms = duration_seconds * 1000 if duration_seconds is not None else None
+    artists = t.get("artists") or []
+    artist_names = ", ".join(a.get("name", "") for a in artists if a.get("name"))
+    album = t.get("album") or {}
+    return {
+        "external_id": t.get("videoId"),
+        "title": t.get("title"),
+        "artist": artist_names,
+        "album": album.get("name") if isinstance(album, dict) else None,
+        "duration_ms": duration_ms,
+        "isrc": None,
+    }
+
+
 def cmd_validate_auth(auth: dict, args: dict) -> int:
     if is_fixture_mode(auth):
         emit_ok(load_fixture("validate_auth"))
         return 0
-    emit_error("not_implemented", message="real validate_auth lands in a later task")
-    return 1
+    try:
+        ytm = build_ytmusic(auth)
+        info = ytm.get_account_info()
+        emit_ok({
+            "ok": True,
+            "account": {
+                "external_user_id": info.get("channelHandle") or info.get("accountName"),
+                "name": info.get("accountName"),
+            },
+        })
+        return 0
+    except Exception as exc:
+        emit_ok({"ok": False, "reason": str(exc)})
+        return 0
 
 
 def cmd_list_playlists(auth: dict, args: dict) -> int:
     if is_fixture_mode(auth):
         emit_ok(load_fixture("list_playlists"))
         return 0
-    emit_error("not_implemented", message="real list_playlists lands in a later task")
-    return 1
+    try:
+        ytm = build_ytmusic(auth)
+        raw = ytm.get_library_playlists(limit=200)
+        emit_ok({"playlists": [normalize_playlist(p) for p in raw]})
+        return 0
+    except Exception as exc:
+        emit_error("ytm_call_failed", command="list_playlists", message=str(exc))
+        return 1
 
 
 def cmd_list_playlist_tracks(auth: dict, args: dict) -> int:
@@ -95,16 +159,33 @@ def cmd_list_playlist_tracks(auth: dict, args: dict) -> int:
     if is_fixture_mode(auth):
         emit_ok(load_fixture("list_playlist_tracks"))
         return 0
-    emit_error("not_implemented", message="real list_playlist_tracks lands in a later task")
-    return 1
+    try:
+        ytm = build_ytmusic(auth)
+        result = ytm.get_playlist(playlistId=playlist_id, limit=None)
+        tracks = result.get("tracks") or []
+        emit_ok({"tracks": [normalize_track(t) for t in tracks]})
+        return 0
+    except Exception as exc:
+        emit_error("ytm_call_failed", command="list_playlist_tracks", message=str(exc))
+        return 1
 
 
 def cmd_liked_tracks(auth: dict, args: dict) -> int:
     if is_fixture_mode(auth):
         emit_ok(load_fixture("liked_tracks"))
         return 0
-    emit_error("not_implemented", message="real liked_tracks lands in a later task")
-    return 1
+    try:
+        ytm = build_ytmusic(auth)
+        # YTM "Likes" is a synthetic playlist returned by get_liked_songs(),
+        # not the library songs tab. The synthetic playlist's tracks are the
+        # likes feed.
+        result = ytm.get_liked_songs(limit=5000)
+        tracks = result.get("tracks") or []
+        emit_ok({"tracks": [normalize_track(t) for t in tracks]})
+        return 0
+    except Exception as exc:
+        emit_error("ytm_call_failed", command="liked_tracks", message=str(exc))
+        return 1
 
 
 COMMANDS = {
