@@ -8,6 +8,6 @@ class CreateTrackMappings < ActiveRecord::Migration[8.1]
 
       t.timestamps
     end
-    add_index :track_mappings, [:service, :external_id], unique: true
+    add_index :track_mappings, [ :service, :external_id ], unique: true
   end
 end

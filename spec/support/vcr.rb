@@ -9,6 +9,6 @@ VCR.configure do |c|
   c.filter_sensitive_data("<SPOTIFY_REFRESH_TOKEN>") { ENV["SPOTIFY_REFRESH_TOKEN"] }
   c.default_cassette_options = {
     record: ENV.fetch("VCR_RECORD_MODE", "none").to_sym,
-    match_requests_on: [:method, :uri]
+    match_requests_on: [ :method, :uri ]
   }
 end

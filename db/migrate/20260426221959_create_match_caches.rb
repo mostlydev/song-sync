@@ -14,7 +14,7 @@ class CreateMatchCaches < ActiveRecord::Migration[8.1]
 
       t.timestamps
     end
-    add_index :match_caches, [:service_a, :external_id_a]
-    add_index :match_caches, [:service_b, :external_id_b]
+    add_index :match_caches, [ :service_a, :external_id_a ]
+    add_index :match_caches, [ :service_b, :external_id_b ]
   end
 end

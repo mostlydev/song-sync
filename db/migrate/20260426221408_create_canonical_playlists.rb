@@ -10,6 +10,6 @@ class CreateCanonicalPlaylists < ActiveRecord::Migration[8.1]
 
       t.timestamps
     end
-    add_index :canonical_playlists, [:user_id], unique: true, where: "is_liked", name: "index_canonical_playlists_unique_liked_per_user"
+    add_index :canonical_playlists, [ :user_id ], unique: true, where: "is_liked", name: "index_canonical_playlists_unique_liked_per_user"
   end
 end

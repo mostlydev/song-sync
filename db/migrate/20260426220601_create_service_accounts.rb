@@ -12,6 +12,6 @@ class CreateServiceAccounts < ActiveRecord::Migration[8.1]
 
       t.timestamps
     end
-    add_index :service_accounts, [:user_id, :service], unique: true
+    add_index :service_accounts, [ :user_id, :service ], unique: true
   end
 end

@@ -12,7 +12,7 @@ class CreatePlaylistMappings < ActiveRecord::Migration[8.1]
 
       t.timestamps
     end
-    add_index :playlist_mappings, [:canonical_playlist_id, :service], unique: true
-    add_index :playlist_mappings, [:user_id, :service, :external_id], unique: true
+    add_index :playlist_mappings, [ :canonical_playlist_id, :service ], unique: true
+    add_index :playlist_mappings, [ :user_id, :service, :external_id ], unique: true
   end
 end
