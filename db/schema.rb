@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_04_27_000001) do
+ActiveRecord::Schema[8.1].define(version: 2026_04_27_205200) do
   create_table "canonical_playlist_tracks", force: :cascade do |t|
     t.integer "canonical_playlist_id", null: false
     t.integer "canonical_track_id", null: false
@@ -73,6 +73,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_04_27_000001) do
     t.text "candidate_payload"
     t.string "chosen_external_id"
     t.datetime "created_at", null: false
+    t.text "decision_features"
     t.string "source_external_id", null: false
     t.string "source_service", null: false
     t.string "status", default: "open", null: false
