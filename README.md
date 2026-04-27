@@ -33,6 +33,15 @@ Fill in `SPOTIFY_CLIENT_ID` in `.env`. The default `SPOTIFY_REDIRECT_URI` is:
 http://localhost:3000/callback/spotify
 ```
 
+LLM matching is optional. Set `ANTHROPIC_API_KEY` to enable live Anthropic calls for ambiguous track matches:
+
+```bash
+ANTHROPIC_API_KEY=sk-ant-...
+MAX_LLM_CALLS_PER_SYNC=50
+```
+
+`ANTHROPIC_MODEL` and `ANTHROPIC_BASE_URL` can override the defaults. If `ANTHROPIC_API_KEY` is missing or blank, `AnthropicClient.from_env` returns `nil`; the resolver auto-skips LLM matching and keeps the deterministic matcher/review-queue behavior.
+
 ## Local Auth
 
 The rake commands use the same Rails service objects that later API endpoints and jobs will call.
@@ -75,6 +84,19 @@ bin/rails 'song_sync:run[local,false,5]'
 `song_sync:run[local]` is a dry-run by default. Remote writes only happen when the second argument is the literal string `false`; any other value stays in dry-run mode. The third argument caps additions per service for that run and defaults to `200`.
 
 The current Spotify write path needs upgraded scopes. If an older Spotify token was created before playlist-write and user-library scopes were added, run `bin/rails 'song_sync:auth[local,spotify]'` again and replace the saved credentials.
+
+## Review Queue
+
+Ambiguous matches land in `match_reviews`. Use these commands to inspect, resolve, or reject them:
+
+```bash
+bin/rails 'song_sync:review:list[local]'
+bin/rails 'song_sync:review:show[42]'
+bin/rails 'song_sync:review:resolve[42,yt_video_id]'
+bin/rails 'song_sync:review:reject[42]'
+```
+
+`resolve` creates a manual positive cache/mapping for the chosen candidate. `reject` closes the review and records a manual negative cache row for the recommended candidate.
 
 ## Verification
 

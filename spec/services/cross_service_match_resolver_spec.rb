@@ -324,6 +324,25 @@ RSpec.describe CrossServiceMatchResolver do
     expect(MatchCache.count).to eq(0)
   end
 
+  it "uses AnthropicClient.from_env for default LLM wiring when no llm_client is injected" do
+    allow(target_client).to receive(:search_tracks).and_return(ambiguous_candidates)
+    llm_client = llm_client_returning(
+      "same_recording" => true,
+      "acceptable_substitute" => false,
+      "candidate_id" => "yt1",
+      "confidence" => 0.96,
+      "reason" => "same recording"
+    )
+    expect(AnthropicClient).to receive(:from_env).and_return(llm_client)
+
+    result = call
+
+    expect(result.reason).to eq(:auto_applied)
+    expect(result.match_result.method).to eq("llm")
+    expect(result.mapping.external_id).to eq("yt1")
+    expect(llm_client).to have_received(:complete).once
+  end
+
   it "writes a pair-level negative match_cache when a candidate exists but is rejected" do
     allow(target_client).to receive(:search_tracks).and_return([
       { external_id: "yt1", title: "Yesterday", artist: "The Beatles", duration_ms: 125_000, isrc: nil }

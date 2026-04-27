@@ -60,6 +60,18 @@ RSpec.describe AnthropicClient do
       expect(client.model).to eq("claude-env")
       expect(client.base_url).to eq("https://anthropic.example")
     end
+
+    it "uses Rails Anthropic config defaults for optional settings" do
+      ENV["ANTHROPIC_API_KEY"] = "env-key"
+      ENV.delete("ANTHROPIC_MODEL")
+      ENV.delete("ANTHROPIC_BASE_URL")
+
+      client = described_class.from_env
+
+      expect(client.model).to eq(Rails.configuration.anthropic.default_model)
+      expect(client.base_url).to eq(Rails.configuration.anthropic.api_base_url)
+      expect(Rails.configuration.anthropic.prompt_version).to eq(LlmMatcher::PROMPT_VERSION)
+    end
   end
 
   describe "#complete" do

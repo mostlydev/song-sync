@@ -12,7 +12,7 @@ class CrossServiceMatchResolver < ApplicationService
     @target_client = target_client
     @sync_run = sync_run
     @llm_client = llm_client
-    @llm_budget = llm_budget || LlmBudget.new(max: ENV.fetch("MAX_LLM_CALLS_PER_SYNC", 50).to_i)
+    @llm_budget = llm_budget || LlmBudget.new(max: Rails.configuration.anthropic.max_calls_per_sync)
   end
 
   def call

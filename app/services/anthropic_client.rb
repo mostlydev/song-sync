@@ -29,12 +29,21 @@ class AnthropicClient
     api_key = ENV["ANTHROPIC_API_KEY"].to_s.strip
     return nil if api_key.blank?
 
+    config = anthropic_config
     new(
       api_key: api_key,
-      model: ENV.fetch("ANTHROPIC_MODEL", DEFAULT_MODEL),
-      base_url: ENV.fetch("ANTHROPIC_BASE_URL", DEFAULT_BASE_URL)
+      model: ENV["ANTHROPIC_MODEL"].presence || config&.default_model || DEFAULT_MODEL,
+      base_url: ENV["ANTHROPIC_BASE_URL"].presence || config&.api_base_url || DEFAULT_BASE_URL
     )
   end
+
+  def self.anthropic_config
+    return nil unless defined?(Rails) && Rails.respond_to?(:configuration)
+    return nil unless Rails.configuration.respond_to?(:anthropic)
+
+    Rails.configuration.anthropic
+  end
+  private_class_method :anthropic_config
 
   def initialize(api_key:, model:, base_url: DEFAULT_BASE_URL, http: nil)
     @api_key = api_key

@@ -302,6 +302,6 @@ class SyncOrchestrator < ApplicationService
 
   def llm_budget_for(service)
     @llm_budgets_by_service ||= {}
-    @llm_budgets_by_service[service] ||= LlmBudget.new(max: ENV.fetch("MAX_LLM_CALLS_PER_SYNC", 50).to_i)
+    @llm_budgets_by_service[service] ||= LlmBudget.new(max: Rails.configuration.anthropic.max_calls_per_sync)
   end
 end
