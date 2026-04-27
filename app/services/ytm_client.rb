@@ -65,7 +65,13 @@ class YtmClient
   private
 
   def call_helper(command:, args: {})
-    @runner.call(command: command, args: args, auth: auth_bundle)
+    rate_limiter.throttle do
+      @runner.call(command: command, args: args, auth: auth_bundle)
+    end
+  end
+
+  def rate_limiter
+    @rate_limiter ||= RateLimiter.for(user_id: @service_account.user_id, service: SERVICE)
   end
 
   def auth_bundle

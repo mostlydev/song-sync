@@ -119,8 +119,10 @@ class SpotifyClient
     url = "#{BASE_URL}#{path}?limit=50"
 
     while url
-      response = connection.get(url) do |request|
-        request.headers["Authorization"] = "Bearer #{access_token}"
+      response = rate_limiter.throttle do
+        connection.get(url) do |request|
+          request.headers["Authorization"] = "Bearer #{access_token}"
+        end
       end
 
       raise ApiError.new(status: response.status, body: response.body) unless response.success?
@@ -131,6 +133,10 @@ class SpotifyClient
     end
 
     items
+  end
+
+  def rate_limiter
+    @rate_limiter ||= RateLimiter.for(user_id: @service_account.user_id, service: SERVICE)
   end
 
   def normalize_playlist(playlist)
