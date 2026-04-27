@@ -1,0 +1,18 @@
+{
+  "playlists": [
+    {
+      "external_id": "PLfixture1",
+      "name": "Road Trip",
+      "description": "Long drive jams",
+      "track_count": 42,
+      "owner_id": "UC123fixture"
+    },
+    {
+      "external_id": "PLfixture2",
+      "name": "Coding",
+      "description": null,
+      "track_count": 18,
+      "owner_id": "UC123fixture"
+    }
+  ]
+}

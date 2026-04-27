@@ -38,4 +38,49 @@ RSpec.describe "bin/ytm_helper.py", type: :integration do
     body = JSON.parse(out)
     expect(body).to include("error" => "invalid_input")
   end
+
+  describe "fixture-mode commands" do
+    let(:fixtures_dir) { Rails.root.join("spec/fixtures/ytm_helper") }
+
+    def call(command, args: {})
+      payload = {
+        command: command,
+        auth: { fixture: true },
+        args: args
+      }.to_json
+      out, _err, status = run(stdin: payload)
+      [ status.exitstatus, JSON.parse(out) ]
+    end
+
+    it "validate_auth returns the fixture's ok+account" do
+      code, body = call("validate_auth")
+      expect(code).to eq(0)
+      expect(body).to eq(JSON.parse(File.read(fixtures_dir.join("validate_auth.json"))))
+    end
+
+    it "list_playlists returns normalized playlists from the fixture" do
+      code, body = call("list_playlists")
+      expect(code).to eq(0)
+      expect(body["playlists"].first).to include("external_id", "name", "track_count")
+    end
+
+    it "list_playlist_tracks returns normalized tracks for a given playlist_id" do
+      code, body = call("list_playlist_tracks", args: { playlist_id: "PLfixture1" })
+      expect(code).to eq(0)
+      expect(body["tracks"].first).to include("external_id", "title", "artist", "album", "duration_ms")
+      expect(body["tracks"].first).to have_key("isrc") # nullable
+    end
+
+    it "liked_tracks returns normalized tracks" do
+      code, body = call("liked_tracks")
+      expect(code).to eq(0)
+      expect(body["tracks"]).to be_an(Array)
+    end
+
+    it "list_playlist_tracks errors clearly when args.playlist_id is missing" do
+      code, body = call("list_playlist_tracks")
+      expect(code).not_to eq(0)
+      expect(body).to include("error" => "missing_arg", "arg" => "playlist_id")
+    end
+  end
 end
