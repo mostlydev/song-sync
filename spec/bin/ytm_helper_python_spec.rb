@@ -82,5 +82,53 @@ RSpec.describe "bin/ytm_helper.py", type: :integration do
       expect(code).not_to eq(0)
       expect(body).to include("error" => "missing_arg", "arg" => "playlist_id")
     end
+
+    it "search_tracks returns normalized track candidates" do
+      code, body = call("search_tracks", args: { query: "Wonderwall", limit: 20 })
+      expect(code).to eq(0)
+      expect(body["tracks"].first).to include("external_id", "title", "artist", "album", "duration_ms")
+    end
+
+    it "create_playlist returns the created playlist external id" do
+      code, body = call("create_playlist", args: { name: "Road Trip", description: "Drive", privacy: "PRIVATE" })
+      expect(code).to eq(0)
+      expect(body).to include("external_id" => "PLcreatedfixture")
+    end
+
+    it "add_tracks returns added and duplicate counts" do
+      code, body = call("add_tracks", args: { playlist_id: "PLfixture1", track_ids: [ "ytmtrack1", "ytmtrack2" ] })
+      expect(code).to eq(0)
+      expect(body).to include("added" => 2, "duplicates" => 0)
+    end
+
+    it "add_to_liked returns liked count" do
+      code, body = call("add_to_liked", args: { track_ids: [ "ytmtrack1", "ytmtrack2" ] })
+      expect(code).to eq(0)
+      expect(body).to include("liked" => 2)
+    end
+
+    it "write commands no-op on empty track ids" do
+      code, body = call("add_tracks", args: { playlist_id: "PLfixture1", track_ids: [] })
+      expect(code).to eq(0)
+      expect(body).to include("added" => 0, "duplicates" => 0)
+
+      code, body = call("add_to_liked", args: { track_ids: [] })
+      expect(code).to eq(0)
+      expect(body).to include("liked" => 0)
+    end
+
+    it "write commands validate required args before fixture lookup" do
+      code, body = call("search_tracks")
+      expect(code).not_to eq(0)
+      expect(body).to include("error" => "missing_arg", "arg" => "query")
+
+      code, body = call("create_playlist")
+      expect(code).not_to eq(0)
+      expect(body).to include("error" => "missing_arg", "arg" => "name")
+
+      code, body = call("add_tracks", args: { playlist_id: "PLfixture1" })
+      expect(code).not_to eq(0)
+      expect(body).to include("error" => "missing_arg", "arg" => "track_ids")
+    end
   end
 end

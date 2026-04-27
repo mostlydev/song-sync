@@ -22,7 +22,6 @@ helper protocol without a real YouTube Music account.
 """
 
 import json
-import os
 import sys
 from pathlib import Path
 
@@ -39,6 +38,10 @@ Available commands:
   list_playlists         Return library playlists.
   list_playlist_tracks   Return tracks of a playlist (args.playlist_id required).
   liked_tracks           Return library songs (the YTM "Likes" set).
+  search_tracks          Search YTM songs.
+  create_playlist        Create a YTM playlist.
+  add_tracks             Add songs to a playlist.
+  add_to_liked           Like songs.
 
 On success: prints a JSON object to stdout and exits 0.
 On error: prints a JSON object {"error": ..., ...} to stdout and exits 1.
@@ -102,10 +105,9 @@ def normalize_playlist(p: dict) -> dict:
 
 
 def normalize_track(t: dict) -> dict:
-    duration_seconds = t.get("duration_seconds")
-    duration_ms = duration_seconds * 1000 if duration_seconds is not None else None
+    duration_ms = duration_to_ms(t)
     artists = t.get("artists") or []
-    artist_names = ", ".join(a.get("name", "") for a in artists if a.get("name"))
+    artist_names = ", ".join(artist_name(a) for a in artists if artist_name(a))
     album = t.get("album") or {}
     return {
         "external_id": t.get("videoId"),
@@ -115,6 +117,58 @@ def normalize_track(t: dict) -> dict:
         "duration_ms": duration_ms,
         "isrc": None,
     }
+
+
+def artist_name(artist) -> str | None:
+    if isinstance(artist, dict):
+        return artist.get("name")
+    if isinstance(artist, str):
+        return artist
+    return None
+
+
+def duration_to_ms(t: dict) -> int | None:
+    duration_seconds = t.get("duration_seconds")
+    if duration_seconds is not None:
+        return int(duration_seconds) * 1000
+
+    duration = t.get("duration")
+    if not duration:
+        return None
+
+    try:
+        parts = [int(part) for part in str(duration).split(":")]
+    except ValueError:
+        return None
+
+    seconds = 0
+    for part in parts:
+        seconds = (seconds * 60) + part
+    return seconds * 1000
+
+
+def int_arg(args: dict, name: str, default: int) -> int:
+    value = args.get(name, default)
+    return int(value)
+
+
+def require_string_arg(args: dict, name: str) -> str | None:
+    value = args.get(name)
+    if not value:
+        emit_error("missing_arg", arg=name)
+        return None
+    return str(value)
+
+
+def require_list_arg(args: dict, name: str) -> list | None:
+    if name not in args or args.get(name) is None:
+        emit_error("missing_arg", arg=name)
+        return None
+    value = args.get(name)
+    if not isinstance(value, list):
+        emit_error("invalid_arg", arg=name, message="must be an array")
+        return None
+    return value
 
 
 def cmd_validate_auth(auth: dict, args: dict) -> int:
@@ -188,11 +242,110 @@ def cmd_liked_tracks(auth: dict, args: dict) -> int:
         return 1
 
 
+def cmd_search_tracks(auth: dict, args: dict) -> int:
+    query = require_string_arg(args, "query")
+    if query is None:
+        return 1
+    try:
+        limit = int_arg(args, "limit", 20)
+    except ValueError:
+        emit_error("invalid_arg", arg="limit", message="must be an integer")
+        return 1
+    if is_fixture_mode(auth):
+        emit_ok(load_fixture("search_tracks"))
+        return 0
+    try:
+        ytm = build_ytmusic(auth)
+        raw = ytm.search(query=query, filter="songs", limit=limit)
+        emit_ok({"tracks": [normalize_track(t) for t in raw]})
+        return 0
+    except Exception as exc:
+        emit_error("ytm_call_failed", command="search_tracks", message=str(exc))
+        return 1
+
+
+def cmd_create_playlist(auth: dict, args: dict) -> int:
+    name = require_string_arg(args, "name")
+    if name is None:
+        return 1
+    description = args.get("description") or ""
+    privacy = args.get("privacy") or "PRIVATE"
+    if is_fixture_mode(auth):
+        emit_ok(load_fixture("create_playlist"))
+        return 0
+    try:
+        ytm = build_ytmusic(auth)
+        result = ytm.create_playlist(title=name, description=description, privacy_status=privacy)
+        emit_ok({"external_id": playlist_id_from_create_result(result)})
+        return 0
+    except Exception as exc:
+        emit_error("ytm_call_failed", command="create_playlist", message=str(exc))
+        return 1
+
+
+def cmd_add_tracks(auth: dict, args: dict) -> int:
+    playlist_id = require_string_arg(args, "playlist_id")
+    if playlist_id is None:
+        return 1
+    track_ids = require_list_arg(args, "track_ids")
+    if track_ids is None:
+        return 1
+    if not track_ids:
+        emit_ok({"added": 0, "duplicates": 0})
+        return 0
+    if is_fixture_mode(auth):
+        emit_ok(load_fixture("add_tracks"))
+        return 0
+    try:
+        ytm = build_ytmusic(auth)
+        ytm.add_playlist_items(playlistId=playlist_id, videoIds=track_ids, duplicates=False)
+        emit_ok({"added": len(track_ids), "duplicates": 0})
+        return 0
+    except Exception as exc:
+        emit_error("ytm_call_failed", command="add_tracks", message=str(exc))
+        return 1
+
+
+def cmd_add_to_liked(auth: dict, args: dict) -> int:
+    track_ids = require_list_arg(args, "track_ids")
+    if track_ids is None:
+        return 1
+    if not track_ids:
+        emit_ok({"liked": 0})
+        return 0
+    if is_fixture_mode(auth):
+        emit_ok(load_fixture("add_to_liked"))
+        return 0
+    try:
+        from ytmusicapi import LikeStatus
+
+        ytm = build_ytmusic(auth)
+        for track_id in track_ids:
+            ytm.rate_song(track_id, LikeStatus.LIKE)
+        emit_ok({"liked": len(track_ids)})
+        return 0
+    except Exception as exc:
+        emit_error("ytm_call_failed", command="add_to_liked", message=str(exc))
+        return 1
+
+
+def playlist_id_from_create_result(result) -> str | None:
+    if isinstance(result, str):
+        return result
+    if isinstance(result, dict):
+        return result.get("playlistId") or result.get("id")
+    return None
+
+
 COMMANDS = {
     "validate_auth": cmd_validate_auth,
     "list_playlists": cmd_list_playlists,
     "list_playlist_tracks": cmd_list_playlist_tracks,
     "liked_tracks": cmd_liked_tracks,
+    "search_tracks": cmd_search_tracks,
+    "create_playlist": cmd_create_playlist,
+    "add_tracks": cmd_add_tracks,
+    "add_to_liked": cmd_add_to_liked,
 }
 
 
