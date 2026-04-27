@@ -28,6 +28,13 @@ class SpotifyCanonicalizer < ApplicationService
     end
   end
 
+  # Orchestrator entry point. The caller owns SyncRun and SyncRunService
+  # lifecycle; this method runs steps 3-6 (fetch + canonicalize) and returns
+  # the per-run counts hash.
+  def perform_within(sync_run:)
+    perform(sync_run: sync_run)
+  end
+
   private
 
   def perform(sync_run:)
@@ -79,13 +86,7 @@ class SpotifyCanonicalizer < ApplicationService
       existing.update!(remote_name: playlist_hash[:name])
       [ existing, false ]
     else
-      canonical = CanonicalPlaylist.create!(
-        user: @user,
-        name: playlist_hash[:name],
-        description: playlist_hash[:description],
-        is_liked: is_liked,
-        sync_enabled: true
-      )
+      canonical, canonical_created = find_or_build_canonical(playlist_hash: playlist_hash, is_liked: is_liked)
       mapping = PlaylistMapping.create!(
         user: @user,
         canonical_playlist: canonical,
@@ -93,7 +94,28 @@ class SpotifyCanonicalizer < ApplicationService
         external_id: playlist_hash[:external_id],
         remote_name: playlist_hash[:name]
       )
-      [ mapping, true ]
+      [ mapping, canonical_created ]
+    end
+  end
+
+  def find_or_build_canonical(playlist_hash:, is_liked:)
+    if is_liked
+      canonical = CanonicalPlaylist.find_or_initialize_by(user: @user, is_liked: true)
+      created = canonical.new_record?
+      if created
+        canonical.assign_attributes(name: playlist_hash[:name], sync_enabled: true)
+        canonical.save!
+      end
+      [ canonical, created ]
+    else
+      canonical = CanonicalPlaylist.create!(
+        user: @user,
+        name: playlist_hash[:name],
+        description: playlist_hash[:description],
+        is_liked: false,
+        sync_enabled: true
+      )
+      [ canonical, true ]
     end
   end
 

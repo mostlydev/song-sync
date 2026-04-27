@@ -28,6 +28,11 @@ class YtmCanonicalizer < ApplicationService
     end
   end
 
+  # Orchestrator entry point. Caller owns SyncRun + SyncRunService lifecycle.
+  def perform_within(sync_run:)
+    perform(sync_run: sync_run)
+  end
+
   private
 
   def perform(sync_run:)
@@ -78,6 +83,15 @@ class YtmCanonicalizer < ApplicationService
     if existing
       existing.update!(remote_name: playlist_hash[:name])
       [ existing, false ]
+    elsif is_liked && (canonical = CanonicalPlaylist.find_by(user: @user, is_liked: true))
+      mapping = PlaylistMapping.create!(
+        user: @user,
+        canonical_playlist: canonical,
+        service: SERVICE,
+        external_id: playlist_hash[:external_id],
+        remote_name: playlist_hash[:name]
+      )
+      [ mapping, false ]
     else
       canonical = CanonicalPlaylist.create!(
         user: @user,
