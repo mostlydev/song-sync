@@ -10,8 +10,11 @@ class SpotifyAuthorization
   TOKEN_URL     = "https://accounts.spotify.com/api/token"
   SCOPES = %w[
     user-library-read
+    user-library-modify
     playlist-read-private
     playlist-read-collaborative
+    playlist-modify-private
+    playlist-modify-public
   ].freeze
 
   attr_reader :verifier

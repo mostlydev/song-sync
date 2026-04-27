@@ -30,7 +30,58 @@ class SpotifyClient
     page(path: "/me/tracks").filter_map { |item| normalize_track(item["track"]) }
   end
 
+  def create_playlist(name:, description: nil, public: false)
+    body = { name: name, public: public }
+    body[:description] = description if description
+
+    resp = connection.post("#{BASE_URL}/users/#{me_id}/playlists") do |req|
+      req.headers["Authorization"] = "Bearer #{access_token}"
+      req.headers["Content-Type"] = "application/json"
+      req.body = body.to_json
+    end
+    raise ApiError.new(status: resp.status, body: resp.body) unless resp.success?
+
+    parsed = JSON.parse(resp.body)
+    { external_id: parsed["id"], name: parsed["name"] }
+  end
+
+  def add_tracks_to_playlist(playlist_external_id:, track_external_ids:)
+    return if track_external_ids.empty?
+
+    track_external_ids.each_slice(100) do |batch|
+      uris = batch.map { |id| "spotify:track:#{id}" }
+      resp = connection.post("#{BASE_URL}/playlists/#{playlist_external_id}/tracks") do |req|
+        req.headers["Authorization"] = "Bearer #{access_token}"
+        req.headers["Content-Type"] = "application/json"
+        req.body = { uris: uris }.to_json
+      end
+      raise ApiError.new(status: resp.status, body: resp.body) unless resp.success?
+    end
+  end
+
+  def add_to_liked(track_external_ids:)
+    return if track_external_ids.empty?
+
+    track_external_ids.each_slice(50) do |batch|
+      resp = connection.put("#{BASE_URL}/me/tracks?ids=#{batch.join(',')}") do |req|
+        req.headers["Authorization"] = "Bearer #{access_token}"
+      end
+      raise ApiError.new(status: resp.status, body: resp.body) unless resp.success?
+    end
+  end
+
   private
+
+  def me_id
+    @me_id ||= begin
+      resp = connection.get("#{BASE_URL}/me") do |req|
+        req.headers["Authorization"] = "Bearer #{access_token}"
+      end
+      raise ApiError.new(status: resp.status, body: resp.body) unless resp.success?
+
+      JSON.parse(resp.body).fetch("id")
+    end
+  end
 
   def page(path:)
     items = []
