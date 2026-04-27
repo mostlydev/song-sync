@@ -68,6 +68,18 @@ namespace :song_sync do
 
       SongSyncTasks.print_review_detail(review)
     end
+
+    desc "Resolve a match review. Usage: rails song_sync:review:resolve[42,yt_video_id]"
+    task :resolve, [ :id, :chosen_external_id ] => :environment do |_, args|
+      abort "missing review id" if args[:id].blank?
+      abort "missing chosen_external_id" if args[:chosen_external_id].blank?
+
+      review = ReviewQueue::Resolver.call(review_id: args[:id], chosen_external_id: args[:chosen_external_id])
+      puts "Resolved match_review #{review.id} -> #{review.chosen_external_id}"
+    rescue ReviewQueue::Resolver::AlreadyClosed, ReviewQueue::Resolver::InvalidCandidate,
+           ReviewQueue::Resolver::Conflict => e
+      abort e.message
+    end
   end
 end
 

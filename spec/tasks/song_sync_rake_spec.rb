@@ -12,6 +12,7 @@ RSpec.describe "song_sync rake tasks" do
       song_sync:ytm_setup
       song_sync:canonicalize
       song_sync:review:list
+      song_sync:review:resolve
       song_sync:review:show
     ].each { |name| Rake::Task[name].reenable }
   end
@@ -156,6 +157,43 @@ RSpec.describe "song_sync rake tasks" do
 
     it "aborts with a clear message when the id is unknown" do
       expect { Rake::Task["song_sync:review:show"].invoke("999999") }
+        .to raise_error(SystemExit)
+    end
+  end
+
+  describe "song_sync:review:resolve" do
+    let(:user) { User.local }
+
+    it "resolves a review and prints a friendly success message" do
+      track = create(:canonical_track, title: "Wonderwall", artist: "Oasis")
+      review = MatchReview.create!(
+        user: user,
+        source_service: "canonical",
+        source_external_id: track.id.to_s,
+        target_service: "ytm",
+        candidate_payload: { "candidates" => [ { "external_id" => "yt1", "title" => "Wonderwall" } ] },
+        status: "open"
+      )
+
+      output = capture_stdout { Rake::Task["song_sync:review:resolve"].invoke(review.id.to_s, "yt1") }
+
+      expect(output).to include("Resolved match_review #{review.id}")
+      expect(review.reload.status).to eq("resolved")
+      expect(TrackMapping.where(canonical_track: track, service: "ytm", external_id: "yt1")).to exist
+    end
+
+    it "aborts when the review cannot be resolved" do
+      track = create(:canonical_track, title: "Wonderwall", artist: "Oasis")
+      review = MatchReview.create!(
+        user: user,
+        source_service: "canonical",
+        source_external_id: track.id.to_s,
+        target_service: "ytm",
+        candidate_payload: { "candidates" => [ { "external_id" => "yt1" } ] },
+        status: "open"
+      )
+
+      expect { Rake::Task["song_sync:review:resolve"].invoke(review.id.to_s, "missing") }
         .to raise_error(SystemExit)
     end
   end
