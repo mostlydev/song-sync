@@ -38,11 +38,13 @@ class SpotifyClient
   end
 
   def search_tracks(query:, limit: 20)
-    response = connection.get("#{BASE_URL}/search") do |request|
-      request.headers["Authorization"] = "Bearer #{access_token}"
-      request.params["q"] = query
-      request.params["type"] = "track"
-      request.params["limit"] = limit
+    response = throttled_request do
+      connection.get("#{BASE_URL}/search") do |request|
+        request.headers["Authorization"] = "Bearer #{access_token}"
+        request.params["q"] = query
+        request.params["type"] = "track"
+        request.params["limit"] = limit
+      end
     end
     raise ApiError.new(status: response.status, body: response.body) unless response.success?
 
@@ -65,10 +67,12 @@ class SpotifyClient
     body = { name: name, public: public }
     body[:description] = description if description
 
-    resp = connection.post("#{BASE_URL}/users/#{me_id}/playlists") do |req|
-      req.headers["Authorization"] = "Bearer #{access_token}"
-      req.headers["Content-Type"] = "application/json"
-      req.body = body.to_json
+    resp = throttled_request do
+      connection.post("#{BASE_URL}/users/#{me_id}/playlists") do |req|
+        req.headers["Authorization"] = "Bearer #{access_token}"
+        req.headers["Content-Type"] = "application/json"
+        req.body = body.to_json
+      end
     end
     raise ApiError.new(status: resp.status, body: resp.body) unless resp.success?
 
@@ -81,10 +85,12 @@ class SpotifyClient
 
     track_external_ids.each_slice(100) do |batch|
       uris = batch.map { |id| "spotify:track:#{id}" }
-      resp = connection.post("#{BASE_URL}/playlists/#{playlist_external_id}/tracks") do |req|
-        req.headers["Authorization"] = "Bearer #{access_token}"
-        req.headers["Content-Type"] = "application/json"
-        req.body = { uris: uris }.to_json
+      resp = throttled_request do
+        connection.post("#{BASE_URL}/playlists/#{playlist_external_id}/tracks") do |req|
+          req.headers["Authorization"] = "Bearer #{access_token}"
+          req.headers["Content-Type"] = "application/json"
+          req.body = { uris: uris }.to_json
+        end
       end
       raise ApiError.new(status: resp.status, body: resp.body) unless resp.success?
     end
@@ -94,8 +100,10 @@ class SpotifyClient
     return if track_external_ids.empty?
 
     track_external_ids.each_slice(50) do |batch|
-      resp = connection.put("#{BASE_URL}/me/tracks?ids=#{batch.join(',')}") do |req|
-        req.headers["Authorization"] = "Bearer #{access_token}"
+      resp = throttled_request do
+        connection.put("#{BASE_URL}/me/tracks?ids=#{batch.join(',')}") do |req|
+          req.headers["Authorization"] = "Bearer #{access_token}"
+        end
       end
       raise ApiError.new(status: resp.status, body: resp.body) unless resp.success?
     end
@@ -105,8 +113,10 @@ class SpotifyClient
 
   def me_id
     @me_id ||= begin
-      resp = connection.get("#{BASE_URL}/me") do |req|
-        req.headers["Authorization"] = "Bearer #{access_token}"
+      resp = throttled_request do
+        connection.get("#{BASE_URL}/me") do |req|
+          req.headers["Authorization"] = "Bearer #{access_token}"
+        end
       end
       raise ApiError.new(status: resp.status, body: resp.body) unless resp.success?
 
@@ -119,7 +129,7 @@ class SpotifyClient
     url = "#{BASE_URL}#{path}?limit=50"
 
     while url
-      response = rate_limiter.throttle do
+      response = throttled_request do
         connection.get(url) do |request|
           request.headers["Authorization"] = "Bearer #{access_token}"
         end
@@ -137,6 +147,10 @@ class SpotifyClient
 
   def rate_limiter
     @rate_limiter ||= RateLimiter.for(user_id: @service_account.user_id, service: SERVICE)
+  end
+
+  def throttled_request(&block)
+    rate_limiter.throttle(&block)
   end
 
   def normalize_playlist(playlist)

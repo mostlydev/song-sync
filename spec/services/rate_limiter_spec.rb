@@ -49,6 +49,32 @@ RSpec.describe RateLimiter do
       SpotifyClient.new(service_account: account).list_playlists
     end
 
+    it "is invoked by SpotifyClient on search and write requests" do
+      user = create(:user)
+      account = create(:service_account, user: user, service: "spotify",
+                        credentials: { access_token: "tok", refresh_token: "ref",
+                                       expires_at: 1.hour.from_now.to_i })
+      stub_request(:get, %r{api.spotify.com/v1/search}).to_return(
+        status: 200, body: { tracks: { items: [] } }.to_json,
+        headers: { "Content-Type" => "application/json" }
+      )
+      stub_request(:get, "https://api.spotify.com/v1/me").to_return(
+        status: 200, body: { id: "spotify-user" }.to_json,
+        headers: { "Content-Type" => "application/json" }
+      )
+      stub_request(:post, "https://api.spotify.com/v1/users/spotify-user/playlists").to_return(
+        status: 201, body: { id: "playlist-1", name: "New" }.to_json,
+        headers: { "Content-Type" => "application/json" }
+      )
+
+      bucket = described_class.for(user_id: user.id, service: "spotify")
+      expect(bucket).to receive(:throttle).at_least(3).times.and_call_original
+
+      client = SpotifyClient.new(service_account: account)
+      client.search_tracks(query: "needle")
+      client.create_playlist(name: "New")
+    end
+
     it "is invoked by YtmClient via the helper runner" do
       user = create(:user)
       account = create(:service_account, user: user, service: "ytm",
