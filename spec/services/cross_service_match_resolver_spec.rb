@@ -1,0 +1,119 @@
+require "rails_helper"
+
+RSpec.describe CrossServiceMatchResolver do
+  let(:user) { create(:user) }
+  let(:canonical_track) { create(:canonical_track, title: "Wonderwall", artist: "Oasis", duration_ms: 258_000) }
+  let(:target_client) { instance_double("YtmClient", service_name: "ytm") }
+  let(:sync_run) { SyncRun.create!(user: user, trigger: "manual", status: "running", started_at: Time.current) }
+
+  def call(**overrides)
+    described_class.call(
+      user: user,
+      canonical_track: canonical_track,
+      target_service: "ytm",
+      target_client: target_client,
+      sync_run: sync_run,
+      **overrides
+    )
+  end
+
+  it "returns the existing target track_mapping without searching" do
+    existing = TrackMapping.create!(canonical_track: canonical_track, service: "ytm", external_id: "yt1")
+    expect(target_client).not_to receive(:search_tracks)
+
+    result = call
+
+    expect(result.mapping).to eq(existing)
+    expect(result.reason).to eq(:existing_mapping)
+  end
+
+  it "creates a track_mapping when the cascade auto-applies" do
+    allow(target_client).to receive(:search_tracks).and_return([
+      { external_id: "yt1", title: "Wonderwall", artist: "Oasis", duration_ms: 258_500, isrc: nil }
+    ])
+
+    result = call
+
+    expect(result.reason).to eq(:auto_applied)
+    expect(result.mapping).to be_persisted
+    expect(result.mapping.service).to eq("ytm")
+    expect(result.mapping.external_id).to eq("yt1")
+    expect(result.mapping.canonical_track).to eq(canonical_track)
+  end
+
+  it "writes a MatchReview when the cascade returns ambiguous" do
+    allow(target_client).to receive(:search_tracks).and_return([
+      { external_id: "yt1", title: "Wonderwall 1995", artist: "Oasis", duration_ms: 258_000, isrc: nil },
+      { external_id: "yt2", title: "Wonderwall 1996", artist: "Oasis", duration_ms: 258_000, isrc: nil }
+    ])
+
+    expect { call }.to change(MatchReview, :count).by(1)
+    review = MatchReview.last
+    expect(review.user).to eq(user)
+    expect(review.target_service).to eq("ytm")
+    expect(review.status).to eq("open")
+    expect(MatchCache.count).to eq(0)
+    expect(TrackMapping.count).to eq(0)
+  end
+
+  it "writes a pair-level negative match_cache when a candidate exists but is rejected" do
+    allow(target_client).to receive(:search_tracks).and_return([
+      { external_id: "yt1", title: "Yesterday", artist: "The Beatles", duration_ms: 125_000, isrc: nil }
+    ])
+
+    result = call
+
+    expect(result.reason).to eq(:no_match)
+    expect(MatchCache.count).to eq(1)
+    cache = MatchCache.last
+    expect(cache.decision).to eq("negative")
+    expect(cache.service_a).to eq("canonical")
+    expect(cache.external_id_a).to eq(canonical_track.id.to_s)
+    expect(cache.service_b).to eq("ytm")
+    expect(cache.external_id_b).to eq("yt1")
+  end
+
+  it "returns :no_candidates without writing anything when search returns empty" do
+    allow(target_client).to receive(:search_tracks).and_return([])
+
+    result = call
+
+    expect(result.reason).to eq(:no_candidates)
+    expect(result.mapping).to be_nil
+    expect(MatchCache.count).to eq(0)
+    expect(MatchReview.count).to eq(0)
+  end
+
+  it "drops candidates with fresh negative match_cache rows before running cascade" do
+    MatchCache.create!(
+      service_a: "canonical", external_id_a: canonical_track.id.to_s,
+      service_b: "ytm", external_id_b: "stale-yt",
+      decision: "negative", confidence: 0.0, method: "fuzzy", resolved_at: 1.day.ago
+    )
+    allow(target_client).to receive(:search_tracks).and_return([
+      { external_id: "stale-yt", title: "Wrong Song", artist: "Wrong", duration_ms: 0, isrc: nil },
+      { external_id: "yt-good", title: "Wonderwall", artist: "Oasis", duration_ms: 258_500, isrc: nil }
+    ])
+
+    result = call
+
+    expect(result.reason).to eq(:auto_applied)
+    expect(result.mapping.external_id).to eq("yt-good")
+  end
+
+  it "treats expired negatives as eligible (older than 30 days)" do
+    MatchCache.create!(
+      service_a: "canonical", external_id_a: canonical_track.id.to_s,
+      service_b: "ytm", external_id_b: "yt-good",
+      decision: "negative", confidence: 0.0, method: "fuzzy", resolved_at: 31.days.ago
+    )
+    allow(target_client).to receive(:search_tracks).and_return([
+      { external_id: "yt-good", title: "Wonderwall", artist: "Oasis", duration_ms: 258_500, isrc: nil }
+    ])
+
+    result = call
+
+    expect(result.reason).to eq(:auto_applied)
+    expect(result.mapping.external_id).to eq("yt-good")
+  end
+end

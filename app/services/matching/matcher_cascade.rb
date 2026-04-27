@@ -18,6 +18,7 @@ module Matching
     def interesting?(result, current)
       return true if current.nil?
       return true if result.decision == "ambiguous" && current.decision == "negative"
+      return true if result.candidate && current.candidate.nil?
 
       false
     end
