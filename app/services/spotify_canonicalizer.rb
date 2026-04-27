@@ -107,6 +107,8 @@ class SpotifyCanonicalizer < ApplicationService
         canonical.save!
       end
       [ canonical, created ]
+    elsif (existing = match_canonical_by_name(playlist_hash))
+      [ existing, false ]
     else
       canonical = CanonicalPlaylist.create!(
         user: @user,
@@ -116,6 +118,18 @@ class SpotifyCanonicalizer < ApplicationService
         sync_enabled: true
       )
       [ canonical, true ]
+    end
+  end
+
+  def match_canonical_by_name(playlist_hash)
+    return nil if playlist_hash[:name].blank?
+
+    key = PlaylistNormalization.key_for(playlist_hash[:name])
+    CanonicalPlaylist.where(user: @user, is_liked: false).find do |cp|
+      next false if cp.playlist_mappings.exists?(service: SERVICE)
+      next false if cp.playlist_mappings.empty?
+
+      PlaylistNormalization.key_for(cp.name) == key
     end
   end
 

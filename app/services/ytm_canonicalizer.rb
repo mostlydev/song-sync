@@ -92,6 +92,15 @@ class YtmCanonicalizer < ApplicationService
         remote_name: playlist_hash[:name]
       )
       [ mapping, false ]
+    elsif !is_liked && (canonical = match_canonical_by_name(playlist_hash))
+      mapping = PlaylistMapping.create!(
+        user: @user,
+        canonical_playlist: canonical,
+        service: SERVICE,
+        external_id: playlist_hash[:external_id],
+        remote_name: playlist_hash[:name]
+      )
+      [ mapping, false ]
     else
       canonical = CanonicalPlaylist.create!(
         user: @user,
@@ -108,6 +117,18 @@ class YtmCanonicalizer < ApplicationService
         remote_name: playlist_hash[:name]
       )
       [ mapping, true ]
+    end
+  end
+
+  def match_canonical_by_name(playlist_hash)
+    return nil if playlist_hash[:name].blank?
+
+    key = PlaylistNormalization.key_for(playlist_hash[:name])
+    CanonicalPlaylist.where(user: @user, is_liked: false).find do |cp|
+      next false if cp.playlist_mappings.exists?(service: SERVICE)
+      next false if cp.playlist_mappings.empty?
+
+      PlaylistNormalization.key_for(cp.name) == key
     end
   end
 
