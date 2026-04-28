@@ -11,10 +11,10 @@ namespace :song_sync do
     end
   end
 
-  desc "Authorize YouTube Music browser headers. Usage: rails song_sync:ytm_setup[local]"
-  task :ytm_setup, [ :user_ref ] => :environment do |_, args|
+  desc "Authorize YouTube Music browser headers. Usage: rails song_sync:ytm_setup[local] (opens $EDITOR) or song_sync:ytm_setup[local,/path/to/headers.txt]"
+  task :ytm_setup, [ :user_ref, :headers_path ] => :environment do |_, args|
     user = SongSyncTasks.resolve_user(args[:user_ref])
-    SongSyncTasks.authorize_ytm!(user: user)
+    SongSyncTasks.authorize_ytm!(user: user, headers_path: args[:headers_path].presence)
   end
 
   desc "List playlists for a user+service. Usage: rails song_sync:list_playlists[local,spotify]"
@@ -124,8 +124,8 @@ module SongSyncTasks
     puts "Saved Spotify credentials for user=#{user.id}"
   end
 
-  def authorize_ytm!(user:)
-    bundle = run_ytm_setup_script
+  def authorize_ytm!(user:, headers_path: nil)
+    bundle = run_ytm_setup_script(headers_path: headers_path)
     auth = YtmAuthorization.from_bundle(**bundle.symbolize_keys)
     account = user.service_accounts.find_or_initialize_by(service: "ytm")
     account.credentials = auth.fetch(:credentials)
@@ -152,22 +152,56 @@ module SongSyncTasks
     sync_run
   end
 
-  def run_ytm_setup_script
+  def run_ytm_setup_script(headers_path: nil)
     require "fileutils"
     require "json"
     require "securerandom"
+
+    headers_file = headers_path ? Pathname.new(headers_path) : capture_ytm_headers_via_editor
+    abort "YouTube Music headers file is empty: #{headers_file}" if headers_file.read.strip.empty?
 
     output_path = Rails.root.join("tmp/ytm_setup_#{SecureRandom.hex(8)}.json")
     python_path = ENV["YTM_PYTHON"].presence || Rails.root.join(".venv/bin/python").to_s
     script_path = Rails.root.join("bin/ytm_setup.py").to_s
 
-    success = system(python_path, script_path, "--output", output_path.to_s)
+    success = system(python_path, script_path, "--headers-file", headers_file.to_s, "--output", output_path.to_s)
     abort "YouTube Music setup helper failed" unless success
     abort "YouTube Music setup helper did not write #{output_path}" unless output_path.exist?
 
     JSON.parse(output_path.read)
   ensure
     FileUtils.rm_f(output_path) if output_path
+    FileUtils.rm_f(headers_file) if headers_file && headers_path.nil?
+  end
+
+  def capture_ytm_headers_via_editor
+    require "fileutils"
+    require "securerandom"
+
+    headers_file = Rails.root.join("tmp/ytm_headers_#{SecureRandom.hex(8)}.txt")
+    FileUtils.mkdir_p(headers_file.dirname)
+    headers_file.write(<<~TEMPLATE)
+      # Paste the raw YouTube Music request headers (or the full `Copy as cURL` blob) below.
+      # Lines starting with `#` are ignored.
+      #
+      # How to get headers:
+      #   1. Open https://music.youtube.com in a signed-in browser tab.
+      #   2. DevTools (Cmd-Opt-I) -> Network. Filter by "/browse".
+      #   3. Click around so a POST to /youtubei/v1/browse fires.
+      #   4. Right-click that request -> Copy -> Copy as cURL.
+      #   5. Paste here. Save and quit (`:wq` in vim, Ctrl-X then Y in nano).
+      #
+      # Required headers ytmusicapi extracts: cookie, authorization, user-agent, x-goog-authuser.
+
+    TEMPLATE
+
+    editor = ENV["VISUAL"].presence || ENV["EDITOR"].presence || "nano"
+    success = system(editor, headers_file.to_s)
+    abort "editor #{editor.inspect} exited non-zero; headers not captured" unless success
+
+    cleaned = headers_file.read.lines.reject { |l| l.start_with?("#") }.join
+    headers_file.write(cleaned)
+    headers_file
   end
 
   def client_for(service:, service_account:)

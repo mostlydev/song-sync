@@ -53,14 +53,15 @@ bin/rails 'song_sync:ytm_setup[local]'
 
 Spotify auth prints an authorization URL, prompts for the `code` query parameter from the redirect, and saves encrypted credentials for the local user.
 
-YouTube Music auth uses browser headers:
+YouTube Music auth uses browser headers, captured via your `$EDITOR`:
 
-1. Log in to YouTube Music in a browser.
-2. Open devtools, find an authenticated request to `music.youtube.com`, and copy the raw request headers.
-3. Run `bin/rails 'song_sync:ytm_setup[local]'`.
-4. Paste the headers into the prompt and finish with a line containing only `END`.
+1. Log in to YouTube Music at <https://music.youtube.com>.
+2. DevTools (Cmd-Opt-I) → Network → filter `/browse` → click around so a `POST /youtubei/v1/browse` request fires.
+3. Right-click that request → Copy → **Copy as cURL**.
+4. Run `bin/rails 'song_sync:ytm_setup[local]'`. This opens `$EDITOR` (or `nano` if unset) on a temp file with instructions; paste the cURL there, save and quit.
+5. Alternatively, prepare the headers file yourself and pass its path: `bin/rails 'song_sync:ytm_setup[local,/tmp/ytm-headers.txt]'`.
 
-The setup task validates the generated ytmusicapi bundle before saving encrypted credentials.
+The setup task strips comment lines, runs `ytmusicapi.setup()`, validates the generated bundle, and saves encrypted credentials. Both the headers file and the intermediate JSON bundle are deleted after import.
 
 ## Local Sync
 

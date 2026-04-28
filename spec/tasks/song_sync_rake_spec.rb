@@ -75,7 +75,7 @@ RSpec.describe "song_sync rake tasks" do
       }
       credentials = bundle.merge("validated" => true)
 
-      allow(SongSyncTasks).to receive(:run_ytm_setup_script).and_return(bundle)
+      allow(SongSyncTasks).to receive(:run_ytm_setup_script).with(headers_path: nil).and_return(bundle)
       expect(YtmAuthorization).to receive(:from_bundle).with(
         auth_type: "browser",
         auth_json: bundle.fetch("auth_json"),
@@ -89,6 +89,23 @@ RSpec.describe "song_sync rake tasks" do
       expect(account.credentials).to eq(credentials)
       expect(account.external_user_id).to eq("UCfixture")
       expect(account.status).to eq("active")
+    end
+
+    it "accepts a pre-prepared headers file path and skips the editor" do
+      user = create(:user)
+      headers_path = "/tmp/ytm-headers-spec.txt"
+      bundle = {
+        "auth_type" => "browser",
+        "auth_json" => { "cookie" => "SID=fake" }.to_json,
+        "headers_raw" => "cookie: SID=fake"
+      }
+      credentials = bundle.merge("validated" => true)
+
+      allow(SongSyncTasks).to receive(:run_ytm_setup_script).with(headers_path: headers_path).and_return(bundle)
+      allow(YtmAuthorization).to receive(:from_bundle).and_return(credentials: credentials, external_user_id: "UCfixture")
+
+      expect { Rake::Task["song_sync:ytm_setup"].invoke(user.id.to_s, headers_path) }
+        .to output(/Saved YouTube Music credentials/).to_stdout
     end
   end
 
