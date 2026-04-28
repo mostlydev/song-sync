@@ -5,11 +5,12 @@ class YtmCanonicalizer < ApplicationService
   LIKED_EXTERNAL_ID = "liked"
   LIKED_NAME = "Liked Songs"
 
-  def initialize(user:, service_account:, client: YtmClient.new(service_account: service_account), trigger: "manual")
+  def initialize(user:, service_account:, client: YtmClient.new(service_account: service_account), trigger: "manual", progress: nil)
     @user = user
     @service_account = service_account
     @client = client
     @trigger = trigger
+    @progress = progress || ->(_msg) { }
   end
 
   def call
@@ -41,7 +42,9 @@ class YtmCanonicalizer < ApplicationService
     added_tracks = 0
     created_playlists = 0
 
-    @client.list_playlists.each do |playlist_hash|
+    playlists = @client.list_playlists
+    total = playlists.size + 1
+    playlists.each_with_index do |playlist_hash, idx|
       fetched_playlists += 1
       tracks =
         begin
@@ -50,9 +53,11 @@ class YtmCanonicalizer < ApplicationService
           raise unless skippable_playlist_error?(e)
 
           Rails.logger.warn("Skipping YTM playlist #{playlist_hash[:external_id]} (#{playlist_hash[:name].inspect}) - #{e.message}")
+          @progress.call("    ytm #{idx + 1}/#{total}: #{playlist_hash[:name]} — skipped (#{e.message[0, 60]})")
           next
         end
       fetched_tracks += tracks.size
+      @progress.call("    ytm #{idx + 1}/#{total}: #{playlist_hash[:name]} (#{tracks.size} tracks)")
 
       mapping, created = upsert_playlist(playlist_hash: playlist_hash, is_liked: false)
       created_playlists += 1 if created
@@ -62,6 +67,7 @@ class YtmCanonicalizer < ApplicationService
 
     liked = @client.liked_tracks
     fetched_tracks += liked.size
+    @progress.call("    ytm #{total}/#{total}: Liked Songs (#{liked.size} tracks)")
     mapping, created = upsert_playlist(
       playlist_hash: { external_id: LIKED_EXTERNAL_ID, name: LIKED_NAME },
       is_liked: true

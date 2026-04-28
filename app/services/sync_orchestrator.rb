@@ -5,23 +5,25 @@ class SyncOrchestrator < ApplicationService
   LIKED_EXTERNAL_ID = "liked"
   LIKED_NAME = "Liked Songs"
 
-  def initialize(user:, trigger: "manual", dry_run: false, max_additions_per_run: 200, clients: {})
+  def initialize(user:, trigger: "manual", dry_run: false, max_additions_per_run: 200, clients: {}, progress: nil)
     @user = user
     @trigger = trigger
     @dry_run = dry_run
     @max_additions_per_run = max_additions_per_run
     @clients = clients
+    @progress = progress || ->(_msg) { }
   end
 
   def call
     SyncLockManager.with_user_lock(user: @user, holder: holder_id) do
+      @progress.call("→ lock acquired (user=#{@user.id})")
       orchestrate
     end
   end
 
   private
 
-  attr_reader :user, :trigger, :dry_run, :max_additions_per_run
+  attr_reader :user, :trigger, :dry_run, :max_additions_per_run, :progress
 
   def holder_id
     "sync-orchestrator-#{Process.pid}"
@@ -53,19 +55,24 @@ class SyncOrchestrator < ApplicationService
 
   def run_one_service(sync_run:, account:, service_record:)
     if account.reauth_required?
+      @progress.call("→ #{account.service}: skipped (reauth_required)")
       service_record.update!(status: "skipped", error_message: "service account marked reauth_required")
       return
     end
 
     client = client_for(account)
     unless validate(client: client, account: account)
+      @progress.call("→ #{account.service}: skipped (auth validation failed)")
       service_record.update!(status: "skipped", error_message: "auth validation failed")
       return
     end
 
+    @progress.call("→ #{account.service}: canonicalizing…")
     counts = canonicalize(client: client, account: account, sync_run: sync_run)
+    @progress.call("→ #{account.service}: canonicalized (playlists=#{counts[:fetched_playlists_count]} fetched=#{counts[:fetched_tracks_count]} new_tracks=#{counts[:added_tracks_count]} new_playlists=#{counts[:created_playlists_count]})")
     service_record.update!(status: "success", **counts)
   rescue => e
+    @progress.call("→ #{account.service}: canonicalize FAILED — #{e.message}")
     service_record.update!(status: "failure", error_message: e.message)
   end
 
@@ -94,9 +101,9 @@ class SyncOrchestrator < ApplicationService
   def canonicalize(client:, account:, sync_run:)
     case account.service
     when "spotify"
-      SpotifyCanonicalizer.new(user: @user, service_account: account, client: client).perform_within(sync_run: sync_run)
+      SpotifyCanonicalizer.new(user: @user, service_account: account, client: client, progress: progress).perform_within(sync_run: sync_run)
     when "ytm"
-      YtmCanonicalizer.new(user: @user, service_account: account, client: client).perform_within(sync_run: sync_run)
+      YtmCanonicalizer.new(user: @user, service_account: account, client: client, progress: progress).perform_within(sync_run: sync_run)
     end
   end
 
@@ -132,16 +139,23 @@ class SyncOrchestrator < ApplicationService
   def write_one_service(sync_run:, account:, service_record:)
     budget = llm_budget_for(account.service)
     client = client_for(account)
+    total_playlists = CanonicalPlaylist.where(user: @user, sync_enabled: true).count
+    @progress.call("→ #{account.service}: resolving + writing across #{total_playlists} playlist(s)…")
 
+    index = 0
     CanonicalPlaylist.where(user: @user, sync_enabled: true).find_each do |playlist|
+      index += 1
+      @progress.call("    #{account.service} #{index}/#{total_playlists}: #{playlist.name} (#{playlist.canonical_tracks.count} tracks)")
       mapping, created_now = ensure_target_playlist(sync_run: sync_run, playlist: playlist, service: account.service, client: client)
       current_ids = created_now || mapping.nil? ? Set.new : current_target_canonical_track_ids(mapping: mapping, client: client)
       missing_tracks = playlist.canonical_tracks.where.not(id: current_ids.to_a).to_a
       write_missing_tracks(sync_run: sync_run, playlist: playlist, mapping: mapping, tracks: missing_tracks,
                            service: account.service, client: client)
     end
+    @progress.call("→ #{account.service}: write done (additions=#{@additions_by_service[account.service]} llm_calls=#{budget.consumed})")
     service_record.update!(llm_calls_count: budget.consumed)
   rescue => e
+    @progress.call("→ #{account.service}: write FAILED — #{e.message}")
     service_record.update!(status: "failure", error_message: e.message, llm_calls_count: budget&.consumed.to_i)
   end
 

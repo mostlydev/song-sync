@@ -5,11 +5,12 @@ class SpotifyCanonicalizer < ApplicationService
   LIKED_EXTERNAL_ID = "liked"
   LIKED_NAME = "Liked Songs"
 
-  def initialize(user:, service_account:, client: SpotifyClient.new(service_account: service_account), trigger: "manual")
+  def initialize(user:, service_account:, client: SpotifyClient.new(service_account: service_account), trigger: "manual", progress: nil)
     @user = user
     @service_account = service_account
     @client = client
     @trigger = trigger
+    @progress = progress || ->(_msg) { }
   end
 
   def call
@@ -43,7 +44,9 @@ class SpotifyCanonicalizer < ApplicationService
     added_tracks = 0
     created_playlists = 0
 
-    @client.list_playlists.each do |playlist_hash|
+    playlists = @client.list_playlists
+    total = playlists.size + 1
+    playlists.each_with_index do |playlist_hash, idx|
       fetched_playlists += 1
       tracks =
         begin
@@ -52,9 +55,11 @@ class SpotifyCanonicalizer < ApplicationService
           raise unless e.status == 403
 
           Rails.logger.warn("Skipping playlist #{playlist_hash[:external_id]} (#{playlist_hash[:name].inspect}) — 403 Forbidden")
+          @progress.call("    spotify #{idx + 1}/#{total}: #{playlist_hash[:name]} — 403, skipped")
           next
         end
       fetched_tracks += tracks.size
+      @progress.call("    spotify #{idx + 1}/#{total}: #{playlist_hash[:name]} (#{tracks.size} tracks)")
 
       mapping, created = upsert_playlist(playlist_hash: playlist_hash, is_liked: false)
       created_playlists += 1 if created
@@ -64,6 +69,7 @@ class SpotifyCanonicalizer < ApplicationService
 
     liked = @client.liked_tracks
     fetched_tracks += liked.size
+    @progress.call("    spotify #{total}/#{total}: Liked Songs (#{liked.size} tracks)")
     mapping, created = upsert_playlist(
       playlist_hash: { external_id: LIKED_EXTERNAL_ID, name: LIKED_NAME },
       is_liked: true

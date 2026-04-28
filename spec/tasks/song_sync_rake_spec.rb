@@ -24,10 +24,7 @@ RSpec.describe "song_sync rake tasks" do
       sync_run = instance_double(SyncRun, id: 123, status: "success")
 
       expect(SyncOrchestrator).to receive(:call).with(
-        user: user,
-        trigger: "manual",
-        dry_run: true,
-        max_additions_per_run: 200
+        hash_including(user: user, trigger: "manual", dry_run: true, max_additions_per_run: 200)
       ).and_return(sync_run)
 
       expect { Rake::Task["song_sync:run"].invoke("local") }
@@ -39,10 +36,7 @@ RSpec.describe "song_sync rake tasks" do
       sync_run = instance_double(SyncRun, id: 124, status: "partial_failure")
 
       expect(SyncOrchestrator).to receive(:call).with(
-        user: user,
-        trigger: "manual",
-        dry_run: false,
-        max_additions_per_run: 5
+        hash_including(user: user, trigger: "manual", dry_run: false, max_additions_per_run: 5)
       ).and_return(sync_run)
 
       expect { Rake::Task["song_sync:run"].invoke("local", "false", "5") }
@@ -54,10 +48,7 @@ RSpec.describe "song_sync rake tasks" do
       sync_run = instance_double(SyncRun, id: 125, status: "success")
 
       expect(SyncOrchestrator).to receive(:call).with(
-        user: user,
-        trigger: "manual",
-        dry_run: true,
-        max_additions_per_run: 10
+        hash_including(user: user, trigger: "manual", dry_run: true, max_additions_per_run: 10)
       ).and_return(sync_run)
 
       expect { Rake::Task["song_sync:run"].invoke("local", "FALSE", "10") }

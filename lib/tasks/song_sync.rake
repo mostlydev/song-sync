@@ -142,11 +142,13 @@ module SongSyncTasks
     dry_run = dry_run_arg.to_s != "false"
     max_additions = max_additions_arg.presence&.to_i || 200
 
+    progress = ->(msg) { $stdout.puts("[#{Time.current.strftime('%H:%M:%S')}] #{msg}"); $stdout.flush }
     sync_run = SyncOrchestrator.call(
       user: user,
       trigger: "manual",
       dry_run: dry_run,
-      max_additions_per_run: max_additions
+      max_additions_per_run: max_additions,
+      progress: progress
     )
     puts "SyncRun #{sync_run.id}: #{sync_run.status} (dry_run=#{dry_run}, max_additions=#{max_additions})"
     sync_run
