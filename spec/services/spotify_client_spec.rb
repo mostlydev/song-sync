@@ -39,9 +39,9 @@ RSpec.describe SpotifyClient, vcr: true do
 
   describe "#list_playlist_tracks", vcr: { cassette_name: "spotify/list_playlist_tracks" } do
     it "returns normalized track hashes with external_id, title, artist, duration_ms, and isrc" do
-      stub_spotify_get("/playlists/playlist-1/tracks?limit=50", {
+      stub_spotify_get("/playlists/playlist-1/items?limit=50", {
         items: [
-          { track: track_payload(id: "track-1", name: "Song One", isrc: "USRC17607839") },
+          { item: track_payload(id: "track-1", name: "Song One", isrc: "USRC17607839") },
           { track: nil }
         ],
         next: nil
@@ -97,6 +97,7 @@ RSpec.describe SpotifyClient, vcr: true do
 
     it "backs off and retries 429 responses using Retry-After" do
       sleeps = []
+      progress = []
       request = stub_request(:get, "https://api.spotify.com/v1/search")
         .with(query: hash_including("q" => "Wonderwall Oasis", "type" => "track", "limit" => "20"),
               headers: { "Authorization" => "Bearer test-access" })
@@ -107,11 +108,16 @@ RSpec.describe SpotifyClient, vcr: true do
           }.to_json, headers: { "Content-Type" => "application/json" } }
         )
 
-      retrying_client = described_class.new(service_account: account, sleep_proc: ->(duration) { sleeps << duration })
+      retrying_client = described_class.new(
+        service_account: account,
+        sleep_proc: ->(duration) { sleeps << duration },
+        progress: ->(message) { progress << message }
+      )
       results = retrying_client.search_tracks(query: "Wonderwall Oasis", limit: 20)
 
       expect(results).to contain_exactly(include(external_id: "track-search-1", title: "Wonderwall"))
       expect(sleeps).to eq([ 2.0 ])
+      expect(progress).to eq([ "    spotify: rate limited; retrying in 2s (attempt 1/3)" ])
       expect(request).to have_been_requested.twice
     end
   end
@@ -149,7 +155,7 @@ RSpec.describe SpotifyClient, vcr: true do
       id: id,
       name: name,
       description: "#{name} description",
-      tracks: { total: track_count },
+      items: { total: track_count },
       owner: { id: "owner-1" }
     }
   end

@@ -109,6 +109,18 @@ RSpec.describe SyncOrchestrator do
       expect(SyncRun.last.status).to eq("failure")
     end
 
+    it "marks running records failed when the process is interrupted" do
+      allow(spotify_client).to receive(:list_playlists).and_raise(Interrupt)
+
+      expect { call }.to raise_error(Interrupt)
+
+      run = SyncRun.last
+      expect(run.status).to eq("failure")
+      expect(run.error_message).to eq("interrupted")
+      expect(run.finished_at).to be_present
+      expect(run.sync_run_services.pluck(:status).uniq).to eq([ "failure" ])
+    end
+
     it "skips a service whose validate! raises and marks the account reauth_required" do
       allow(spotify_client).to receive(:validate!).and_raise(StandardError, "401")
       expect(spotify_client).not_to receive(:list_playlists)

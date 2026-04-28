@@ -30,6 +30,7 @@ class SyncOrchestrator < ApplicationService
   end
 
   def orchestrate
+    sync_run = nil
     sync_run = SyncRun.create!(user: @user, trigger: @trigger, status: "running", started_at: Time.current)
     accounts = active_accounts
     service_records = create_service_records(sync_run, accounts)
@@ -41,6 +42,9 @@ class SyncOrchestrator < ApplicationService
     write_services(sync_run: sync_run, accounts: accounts, service_records: service_records)
     finalize(sync_run: sync_run, service_records: service_records.values)
     sync_run
+  rescue Interrupt
+    mark_interrupted!(sync_run) if sync_run
+    raise
   end
 
   def active_accounts
@@ -92,7 +96,7 @@ class SyncOrchestrator < ApplicationService
 
     @client_instances[account.service] =
       case account.service
-      when "spotify" then SpotifyClient.new(service_account: account)
+      when "spotify" then SpotifyClient.new(service_account: account, progress: progress)
       when "ytm" then YtmClient.new(service_account: account)
       else raise "unsupported service: #{account.service}"
       end
@@ -343,5 +347,15 @@ class SyncOrchestrator < ApplicationService
 
     @progress.call("    #{service}: dry-run lookup cap=#{max_additions_per_run} reached; remaining tracks skipped without lookup")
     @dry_run_cap_logged_by_service[service] = true
+  end
+
+  def mark_interrupted!(sync_run)
+    now = Time.current
+    sync_run.sync_run_services.where(status: "running").update_all(
+      status: "failure",
+      error_message: "interrupted",
+      updated_at: now
+    )
+    sync_run.update!(status: "failure", finished_at: now, error_message: "interrupted")
   end
 end

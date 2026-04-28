@@ -21,10 +21,11 @@ class SpotifyClient
   BASE_URL = "https://api.spotify.com/v1"
   MAX_RATE_LIMIT_RETRIES = 3
 
-  def initialize(service_account:, client_id: ENV["SPOTIFY_CLIENT_ID"], sleep_proc: ->(duration) { sleep(duration) })
+  def initialize(service_account:, client_id: ENV["SPOTIFY_CLIENT_ID"], sleep_proc: ->(duration) { sleep(duration) }, progress: nil)
     @service_account = service_account
     @client_id = client_id
     @sleep_proc = sleep_proc
+    @progress = progress
   end
 
   def list_playlists
@@ -32,7 +33,7 @@ class SpotifyClient
   end
 
   def list_playlist_tracks(playlist_external_id:)
-    page(path: "/playlists/#{playlist_external_id}/tracks").filter_map { |item| normalize_track(item["track"]) }
+    page(path: "/playlists/#{playlist_external_id}/items").filter_map { |item| normalize_track(item["track"] || item["item"]) }
   end
 
   def liked_tracks
@@ -159,7 +160,9 @@ class SpotifyClient
       return response unless response.status == 429 && attempts < MAX_RATE_LIMIT_RETRIES
 
       attempts += 1
-      @sleep_proc.call(retry_after_seconds(response, attempts))
+      retry_after = retry_after_seconds(response, attempts)
+      @progress&.call("    spotify: rate limited; retrying in #{format_seconds(retry_after)} (attempt #{attempts}/#{MAX_RATE_LIMIT_RETRIES})")
+      @sleep_proc.call(retry_after)
     end
   end
 
@@ -170,12 +173,21 @@ class SpotifyClient
     attempts
   end
 
+  def format_seconds(seconds)
+    seconds = seconds.to_f
+    return "#{seconds.to_i}s" if seconds == seconds.to_i
+
+    "#{seconds.round(2)}s"
+  end
+
   def normalize_playlist(playlist)
+    track_summary = playlist["tracks"] || playlist["items"] || {}
+
     {
       external_id: playlist["id"],
       name: playlist["name"],
       description: playlist["description"],
-      track_count: playlist.dig("tracks", "total"),
+      track_count: track_summary["total"],
       owner_id: playlist.dig("owner", "id"),
       raw: playlist
     }
