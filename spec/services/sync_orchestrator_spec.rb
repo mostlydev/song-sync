@@ -261,6 +261,28 @@ RSpec.describe SyncOrchestrator do
       expect(ytm_queries.none? { |query| query.include?("Live Forever") }).to be(true)
     end
 
+    it "allows uncapped writes when max_additions_per_run is nil" do
+      second_spotify_track = { external_id: "sp:t:2", title: "Live Forever", artist: "Oasis", album: "Definitely Maybe",
+                               duration_ms: 276_000, isrc: nil, raw: { "id" => "sp:t:2" } }
+      allow(spotify_client).to receive(:list_playlist_tracks).and_return([ spotify_tracks.first, second_spotify_track ])
+      allow(ytm_client).to receive(:search_tracks) do |query:, **|
+        if query.include?("Live Forever")
+          [ { external_id: "yt:t:live", title: "Live Forever", artist: "Oasis", duration_ms: 276_000, isrc: nil } ]
+        else
+          [ ytm_wonderwall ]
+        end
+      end
+      allow(ytm_client).to receive(:create_playlist).and_return({ external_id: "yt:road", name: "Road Trip" })
+      expect(ytm_client).to receive(:add_tracks_to_playlist)
+        .with(playlist_external_id: "yt:road", track_external_ids: [ "yt:t:wonderwall", "yt:t:live" ])
+        .and_return({ added: 2, duplicates: 0 })
+
+      call(max_additions_per_run: nil, source_services: [ "spotify" ], target_services: [ "ytm" ])
+
+      expect(SyncAction.where(service: "ytm", action_type: "add_track", status: "success").count).to eq(2)
+      expect(SyncAction.where(error_message: "max_additions_per_run cap reached")).to be_empty
+    end
+
     it "uses max_additions_per_run as a dry-run lookup cap before remote resolution" do
       second_spotify_track = { external_id: "sp:t:2", title: "Live Forever", artist: "Oasis", album: "Definitely Maybe",
                                duration_ms: 276_000, isrc: nil, raw: { "id" => "sp:t:2" } }

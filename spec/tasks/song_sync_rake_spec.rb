@@ -74,6 +74,18 @@ RSpec.describe "song_sync rake tasks" do
       expect { Rake::Task["song_sync:run"].invoke("local", "false", "10", "spotify", "ytm") }
         .to output(/dry_run=false, max_additions=10, sources=spotify, targets=ytm/).to_stdout
     end
+
+    it "accepts all as an uncapped run" do
+      user = User.local
+      sync_run = instance_double(SyncRun, id: 129, status: "success")
+
+      expect(SyncOrchestrator).to receive(:call).with(
+        hash_including(user: user, trigger: "manual", dry_run: false, max_additions_per_run: nil)
+      ).and_return(sync_run)
+
+      expect { Rake::Task["song_sync:run"].invoke("local", "false", "all", "spotify", "ytm") }
+        .to output(/dry_run=false, max_additions=all, sources=spotify, targets=ytm/).to_stdout
+    end
   end
 
   describe "song_sync:spotify_to_ytm" do
@@ -113,6 +125,25 @@ RSpec.describe "song_sync rake tasks" do
 
       expect { Rake::Task["song_sync:spotify_to_ytm"].invoke("local", "false", "10") }
         .to output(/dry_run=false, max_additions=10, sources=spotify, targets=ytm/).to_stdout
+    end
+
+    it "supports uncapped Spotify to YTM syncs" do
+      user = User.local
+      sync_run = instance_double(SyncRun, id: 130, status: "success")
+
+      expect(SyncOrchestrator).to receive(:call).with(
+        hash_including(
+          user: user,
+          trigger: "manual",
+          dry_run: false,
+          max_additions_per_run: nil,
+          source_services: [ "spotify" ],
+          target_services: [ "ytm" ]
+        )
+      ).and_return(sync_run)
+
+      expect { Rake::Task["song_sync:spotify_to_ytm"].invoke("local", "false", "all") }
+        .to output(/dry_run=false, max_additions=all, sources=spotify, targets=ytm/).to_stdout
     end
   end
 

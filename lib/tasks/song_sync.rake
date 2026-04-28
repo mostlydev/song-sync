@@ -154,7 +154,7 @@ module SongSyncTasks
 
   def run_sync!(user:, dry_run_arg:, max_additions_arg:, source_services_arg: nil, target_services_arg: nil)
     dry_run = dry_run_arg.to_s != "false"
-    max_additions = max_additions_arg.presence&.to_i || 200
+    max_additions = parse_max_additions_arg(max_additions_arg)
     source_services = parse_services_arg(source_services_arg)
     target_services = parse_services_arg(target_services_arg)
 
@@ -168,9 +168,26 @@ module SongSyncTasks
       target_services: target_services,
       progress: progress
     )
-    puts "SyncRun #{sync_run.id}: #{sync_run.status} (dry_run=#{dry_run}, max_additions=#{max_additions}, " \
+    puts "SyncRun #{sync_run.id}: #{sync_run.status} (dry_run=#{dry_run}, max_additions=#{format_max_additions(max_additions)}, " \
          "sources=#{format_services(source_services)}, targets=#{format_services(target_services)})"
     sync_run
+  end
+
+  def parse_max_additions_arg(value)
+    raw = value.to_s.strip
+    return 200 if raw.blank?
+    return nil if %w[all unlimited none].include?(raw.downcase)
+
+    max = Integer(raw, 10)
+    abort "max_additions must be positive or `all`" unless max.positive?
+
+    max
+  rescue ArgumentError
+    abort "max_additions must be a positive integer or `all`"
+  end
+
+  def format_max_additions(max_additions)
+    max_additions.nil? ? "all" : max_additions
   end
 
   def parse_services_arg(value)

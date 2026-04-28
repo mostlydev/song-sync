@@ -92,6 +92,9 @@ bin/rails 'song_sync:spotify_to_ytm[local,true,10]'
 
 # Live: perform up to 10 YTM additions/playlist creates.
 bin/rails 'song_sync:spotify_to_ytm[local,false,10]'
+
+# Live uncapped: keep adding until no Spotify-origin additions remain or a service fails/rate-limits.
+bin/rails 'song_sync:spotify_to_ytm[local,false,all]'
 ```
 
 This canonicalizes both Spotify and YouTube Music so existing corresponding YTM playlists are detected, then writes only to YouTube Music. It does not write YTM-origin tracks back to Spotify.

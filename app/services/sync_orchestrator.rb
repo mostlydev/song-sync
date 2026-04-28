@@ -287,10 +287,10 @@ class SyncOrchestrator < ApplicationService
     return resolved if dry_run_rate_limited?(service)
 
     tracks.each do |track|
-      if dry_run && @resolution_attempts_by_service[service] >= max_additions_per_run
+      if dry_run && addition_cap? && @resolution_attempts_by_service[service] >= max_additions_per_run
         log_dry_run_resolution_cap_once(service)
         break
-      elsif @additions_by_service[service] >= max_additions_per_run
+      elsif addition_cap? && @additions_by_service[service] >= max_additions_per_run
         log_addition_cap_once(service)
         record_action(sync_run: sync_run, action_type: "add_track", service: service, playlist: playlist, track: track,
                       status: "skipped", error_message: "max_additions_per_run cap reached")
@@ -398,6 +398,10 @@ class SyncOrchestrator < ApplicationService
 
   def dry_run_rate_limit_error?(error)
     dry_run && error.respond_to?(:status) && error.status.to_i == 429
+  end
+
+  def addition_cap?
+    max_additions_per_run.present?
   end
 
   def normalize_service_filter(services)
