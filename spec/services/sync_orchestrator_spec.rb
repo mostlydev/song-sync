@@ -248,6 +248,19 @@ RSpec.describe SyncOrchestrator do
       expect(ytm_queries.none? { |query| query.include?("Live Forever") }).to be(true)
     end
 
+    it "skips remaining dry-run lookups for a service after a 429 rate limit" do
+      progress = []
+      expect(spotify_client).to receive(:search_tracks).once
+        .and_raise(SpotifyClient::ApiError.new(status: 429, body: "Too many requests"))
+
+      call(dry_run: true, max_additions_per_run: 10, progress: ->(message) { progress << message })
+
+      action = SyncAction.find_by!(service: "spotify", action_type: "resolve_track", status: "skipped")
+      expect(action.error_message).to include("rate_limited")
+      expect(progress).to include("    spotify: rate limited during dry-run lookup; remaining lookups skipped")
+      expect(SyncRun.last.status).to eq("success")
+    end
+
     it "uses the liked-track write endpoint for liked pseudo-playlists" do
       spotify_like = { external_id: "sp:t:like1", title: "Hey Jude", artist: "The Beatles", album: "Single",
                        duration_ms: 431_000, isrc: nil, raw: { "id" => "sp:t:like1" } }

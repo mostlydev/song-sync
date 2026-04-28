@@ -20,6 +20,7 @@ class SpotifyClient
 
   BASE_URL = "https://api.spotify.com/v1"
   MAX_RATE_LIMIT_RETRIES = 3
+  MAX_RATE_LIMIT_SLEEP = 5.0
 
   def initialize(service_account:, client_id: ENV["SPOTIFY_CLIENT_ID"], sleep_proc: ->(duration) { sleep(duration) }, progress: nil)
     @service_account = service_account
@@ -160,8 +161,10 @@ class SpotifyClient
       return response unless response.status == 429 && attempts < MAX_RATE_LIMIT_RETRIES
 
       attempts += 1
-      retry_after = retry_after_seconds(response, attempts)
-      @progress&.call("    spotify: rate limited; retrying in #{format_seconds(retry_after)} (attempt #{attempts}/#{MAX_RATE_LIMIT_RETRIES})")
+      requested_retry_after = retry_after_seconds(response, attempts)
+      retry_after = [ requested_retry_after, MAX_RATE_LIMIT_SLEEP ].min
+      @progress&.call(rate_limit_message(retry_after: retry_after, requested_retry_after: requested_retry_after,
+                                          attempts: attempts))
       @sleep_proc.call(retry_after)
     end
   end
@@ -178,6 +181,12 @@ class SpotifyClient
     return "#{seconds.to_i}s" if seconds == seconds.to_i
 
     "#{seconds.round(2)}s"
+  end
+
+  def rate_limit_message(retry_after:, requested_retry_after:, attempts:)
+    requested = requested_retry_after > retry_after ? "; Spotify requested #{format_seconds(requested_retry_after)}" : ""
+    "    spotify: rate limited; retrying in #{format_seconds(retry_after)}#{requested} " \
+      "(attempt #{attempts}/#{MAX_RATE_LIMIT_RETRIES})"
   end
 
   def normalize_playlist(playlist)
@@ -209,7 +218,7 @@ class SpotifyClient
 
   def connection
     @connection ||= Faraday.new do |faraday|
-      faraday.request :retry, max: 3, interval: 0.5, backoff_factor: 2
+      faraday.request :retry, max: 3, interval: 0.5, max_interval: MAX_RATE_LIMIT_SLEEP, backoff_factor: 2
     end
   end
 

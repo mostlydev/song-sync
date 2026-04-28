@@ -114,14 +114,17 @@ RSpec.describe SpotifyCanonicalizer do
       .and_raise(SpotifyClient::ApiError.new(status: 403, body: %({"error":{"status":403}})))
     allow(partial_client).to receive(:list_playlist_tracks).with(playlist_external_id: "sp:pl:1")
       .and_return(road_trip_tracks)
+    progress = []
 
     expect {
-      described_class.call(user: user, service_account: service_account, client: partial_client)
+      described_class.call(user: user, service_account: service_account, client: partial_client,
+                           progress: ->(message) { progress << message })
     }.not_to raise_error
 
     expect(CanonicalPlaylist.where(user: user, name: "Editorial")).to be_empty
     expect(CanonicalPlaylist.where(user: user, name: "Road Trip")).to be_present
     expect(SyncRun.last.status).to eq("success")
+    expect(progress).to include("    spotify 1/3: Editorial — skipped (inaccessible/followed; 403 Forbidden)")
   end
 
   it "still re-raises non-403 ApiErrors" do

@@ -54,8 +54,10 @@ class SpotifyCanonicalizer < ApplicationService
         rescue SpotifyClient::ApiError => e
           raise unless e.status == 403
 
-          Rails.logger.warn("Skipping playlist #{playlist_hash[:external_id]} (#{playlist_hash[:name].inspect}) — 403 Forbidden")
-          @progress.call("    spotify #{idx + 1}/#{total}: #{playlist_hash[:name]} — 403, skipped")
+          Rails.logger.warn("Skipping inaccessible/followed Spotify playlist #{playlist_hash[:external_id]} " \
+                            "(#{playlist_hash[:name].inspect}) — 403 Forbidden")
+          @progress.call("    spotify #{idx + 1}/#{total}: #{playlist_hash[:name]} — skipped " \
+                         "(inaccessible/followed; 403 Forbidden)")
           next
         end
       fetched_tracks += tracks.size

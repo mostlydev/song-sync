@@ -120,6 +120,33 @@ RSpec.describe SpotifyClient, vcr: true do
       expect(progress).to eq([ "    spotify: rate limited; retrying in 2s (attempt 1/3)" ])
       expect(request).to have_been_requested.twice
     end
+
+    it "caps excessive Retry-After values before sleeping" do
+      sleeps = []
+      progress = []
+      request = stub_request(:get, "https://api.spotify.com/v1/search")
+        .with(query: hash_including("q" => "Wonderwall Oasis", "type" => "track", "limit" => "20"),
+              headers: { "Authorization" => "Bearer test-access" })
+        .to_return(
+          { status: 429, body: "Too many requests", headers: { "Retry-After" => "38469" } },
+          { status: 429, body: "Too many requests", headers: { "Retry-After" => "38469" } },
+          { status: 429, body: "Too many requests", headers: { "Retry-After" => "38469" } },
+          { status: 429, body: "Too many requests", headers: { "Retry-After" => "38469" } }
+        )
+
+      retrying_client = described_class.new(
+        service_account: account,
+        sleep_proc: ->(duration) { sleeps << duration },
+        progress: ->(message) { progress << message }
+      )
+
+      expect {
+        retrying_client.search_tracks(query: "Wonderwall Oasis", limit: 20)
+      }.to raise_error(SpotifyClient::ApiError) { |error| expect(error.status).to eq(429) }
+      expect(sleeps).to eq([ 5.0, 5.0, 5.0 ])
+      expect(progress.first).to eq("    spotify: rate limited; retrying in 5s; Spotify requested 38469s (attempt 1/3)")
+      expect(request).to have_been_requested.times(4)
+    end
   end
 
   describe "token refresh", vcr: false do

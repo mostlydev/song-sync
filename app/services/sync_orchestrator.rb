@@ -248,6 +248,7 @@ class SyncOrchestrator < ApplicationService
 
   def resolve_missing_tracks(sync_run:, playlist:, tracks:, service:, client:)
     resolved = []
+    return resolved if dry_run_rate_limited?(service)
 
     tracks.each do |track|
       if dry_run && @resolution_attempts_by_service[service] >= max_additions_per_run
@@ -261,7 +262,17 @@ class SyncOrchestrator < ApplicationService
       end
 
       @resolution_attempts_by_service[service] += 1
-      external_id = resolve_target_external_id(sync_run: sync_run, playlist: playlist, track: track, service: service, client: client)
+      external_id =
+        begin
+          resolve_target_external_id(sync_run: sync_run, playlist: playlist, track: track, service: service, client: client)
+        rescue => e
+          raise unless dry_run_rate_limit_error?(e)
+
+          mark_dry_run_rate_limited(service)
+          record_action(sync_run: sync_run, action_type: "resolve_track", service: service, playlist: playlist, track: track,
+                        status: "skipped", error_message: "rate_limited: #{e.message}")
+          break
+        end
       next if external_id.nil?
 
       @additions_by_service[service] += 1
@@ -347,6 +358,22 @@ class SyncOrchestrator < ApplicationService
 
     @progress.call("    #{service}: dry-run lookup cap=#{max_additions_per_run} reached; remaining tracks skipped without lookup")
     @dry_run_cap_logged_by_service[service] = true
+  end
+
+  def dry_run_rate_limit_error?(error)
+    dry_run && error.respond_to?(:status) && error.status.to_i == 429
+  end
+
+  def dry_run_rate_limited?(service)
+    @dry_run_rate_limited_by_service&.fetch(service, false)
+  end
+
+  def mark_dry_run_rate_limited(service)
+    @dry_run_rate_limited_by_service ||= {}
+    return if @dry_run_rate_limited_by_service[service]
+
+    @progress.call("    #{service}: rate limited during dry-run lookup; remaining lookups skipped")
+    @dry_run_rate_limited_by_service[service] = true
   end
 
   def mark_interrupted!(sync_run)
