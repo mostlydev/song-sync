@@ -20,7 +20,8 @@ class CrossServiceMatchResolver < ApplicationService
     return Result.new(mapping: existing, reason: :existing_mapping) if existing
 
     cached = cached_positive_mapping
-    return Result.new(mapping: cached, reason: :cached_positive) if cached
+    return Result.new(mapping: cached, reason: :cached_positive) if cached.is_a?(TrackMapping)
+    return Result.new(mapping: nil, reason: :mapping_conflict) if cached == :conflict
 
     return Result.new(mapping: nil, reason: :review) if cached_ambiguous_review
 
@@ -37,12 +38,14 @@ class CrossServiceMatchResolver < ApplicationService
     match ||= cascade_match
 
     if match.auto_apply? && match.candidate
-      mapping = TrackMapping.create!(
-        canonical_track: canonical_track,
-        service: target_service,
-        external_id: match.candidate.external_id,
-        raw_metadata: match.candidate.raw
-      )
+      mapping = materialize_mapping(external_id: match.candidate.external_id, raw_metadata: match.candidate.raw)
+      if mapping == :conflict
+        features = decision_features(cascade_match, match) || {}
+        upsert_review(match, candidates, decision_features: features.merge(
+          "skipped_reason" => "external_id_already_mapped"
+        ))
+        return Result.new(mapping: nil, reason: :mapping_conflict, match_result: match)
+      end
       cache_positive(match) if match.method == "llm"
       Result.new(mapping: mapping, reason: :auto_applied, match_result: match)
     elsif review_tier?(match)
@@ -91,12 +94,25 @@ class CrossServiceMatchResolver < ApplicationService
     return nil unless row
 
     TrackMapping.find_by(canonical_track: canonical_track, service: target_service) ||
-      TrackMapping.create!(
-        canonical_track: canonical_track,
-        service: target_service,
-        external_id: row.external_id_b,
-        raw_metadata: {}
-      )
+      materialize_mapping(external_id: row.external_id_b, raw_metadata: {})
+  end
+
+  def materialize_mapping(external_id:, raw_metadata:)
+    existing = TrackMapping.find_by(service: target_service, external_id: external_id)
+    return existing if existing&.canonical_track_id == canonical_track.id
+    return :conflict if existing
+
+    TrackMapping.create!(
+      canonical_track: canonical_track,
+      service: target_service,
+      external_id: external_id,
+      raw_metadata: raw_metadata
+    )
+  rescue ActiveRecord::RecordInvalid, ActiveRecord::RecordNotUnique
+    existing = TrackMapping.find_by(service: target_service, external_id: external_id)
+    return existing if existing&.canonical_track_id == canonical_track.id
+
+    :conflict
   end
 
   def cached_positive_row

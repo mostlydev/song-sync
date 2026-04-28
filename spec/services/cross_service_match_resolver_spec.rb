@@ -49,6 +49,21 @@ RSpec.describe CrossServiceMatchResolver do
     expect(result.mapping.canonical_track).to eq(canonical_track)
   end
 
+  it "routes auto-apply conflicts to review instead of raising" do
+    other_track = create(:canonical_track, title: "Wonderwall Live", artist: "Oasis", duration_ms: 258_000)
+    TrackMapping.create!(canonical_track: other_track, service: "ytm", external_id: "yt1")
+    allow(target_client).to receive(:search_tracks).and_return([
+      { external_id: "yt1", title: "Wonderwall", artist: "Oasis", duration_ms: 258_500, isrc: nil }
+    ])
+
+    expect { @result = call }.to change(MatchReview, :count).by(1)
+
+    expect(@result.reason).to eq(:mapping_conflict)
+    expect(@result.mapping).to be_nil
+    expect(MatchReview.last.decision_features).to include("skipped_reason" => "external_id_already_mapped")
+    expect(TrackMapping.where(service: "ytm", external_id: "yt1").count).to eq(1)
+  end
+
   it "materializes a track_mapping from the best cached positive without searching" do
     MatchCache.create!(
       service_a: "canonical", external_id_a: canonical_track.id.to_s,
@@ -68,6 +83,23 @@ RSpec.describe CrossServiceMatchResolver do
     expect(result.mapping).to be_persisted
     expect(result.mapping.external_id).to eq("yt-high")
     expect(result.mapping.canonical_track).to eq(canonical_track)
+  end
+
+  it "does not materialize a cached positive when the target id is already mapped elsewhere" do
+    other_track = create(:canonical_track, title: "Wonderwall Live", artist: "Oasis", duration_ms: 258_000)
+    TrackMapping.create!(canonical_track: other_track, service: "ytm", external_id: "yt-conflict")
+    MatchCache.create!(
+      service_a: "canonical", external_id_a: canonical_track.id.to_s,
+      service_b: "ytm", external_id_b: "yt-conflict",
+      decision: "same", confidence: 0.98, method: "llm", resolved_at: Time.current
+    )
+    expect(target_client).not_to receive(:search_tracks)
+
+    result = call
+
+    expect(result.reason).to eq(:mapping_conflict)
+    expect(result.mapping).to be_nil
+    expect(TrackMapping.where(service: "ytm", external_id: "yt-conflict").count).to eq(1)
   end
 
   it "returns an existing mapping before consulting a cached positive" do
