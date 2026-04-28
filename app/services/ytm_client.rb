@@ -109,10 +109,19 @@ class YtmClient
   end
 
   def drop_unsyncable(tracks, source:)
-    keep, drop = tracks.partition { |t| t[:external_id].present? }
+    keep, drop = tracks.partition { |t| t[:external_id].present? && t[:title].present? && t[:artist].present? }
     if drop.any?
-      Rails.logger.warn("YtmClient(#{source}) dropped #{drop.size} tracks with nil external_id (videoId)")
+      reasons = drop.group_by { |t| missing_field(t) }.transform_values(&:size)
+      Rails.logger.warn("YtmClient(#{source}) dropped #{drop.size} tracks with missing required fields: #{reasons}")
     end
     keep
+  end
+
+  def missing_field(track)
+    return "external_id" if track[:external_id].blank?
+    return "title" if track[:title].blank?
+    return "artist" if track[:artist].blank?
+
+    "unknown"
   end
 end

@@ -31,12 +31,14 @@ RSpec.describe YtmClient do
       expect(tracks).to be_an(Array)
     end
 
-    it "drops tracks whose external_id (videoId) is missing" do
+    it "drops tracks missing external_id, title, or artist" do
       runner = class_double("YtmHelperRunner")
       allow(runner).to receive(:call).and_return(
         "tracks" => [
           { "external_id" => "vid1", "title" => "Real", "artist" => "A", "album" => nil, "duration_ms" => 1000, "isrc" => nil },
-          { "external_id" => nil,    "title" => "Lost", "artist" => "B", "album" => nil, "duration_ms" => 2000, "isrc" => nil }
+          { "external_id" => nil,    "title" => "NoId", "artist" => "B", "album" => nil, "duration_ms" => 2000, "isrc" => nil },
+          { "external_id" => "vid3", "title" => "",     "artist" => "C", "album" => nil, "duration_ms" => 3000, "isrc" => nil },
+          { "external_id" => "vid4", "title" => "Anon", "artist" => "",  "album" => nil, "duration_ms" => 4000, "isrc" => nil }
         ]
       )
       client = described_class.new(service_account: service_account, runner: runner)
