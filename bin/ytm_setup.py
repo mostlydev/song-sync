@@ -9,11 +9,63 @@ keep stdout/stderr attached to the operator's terminal.
 
 import argparse
 import json
+import shlex
 import sys
 from pathlib import Path
 
 
 END_MARKER = "END"
+
+
+def normalize_curl_to_headers(raw: str) -> str:
+    """Convert a `Copy as cURL` blob into a plain `Header: value` block.
+
+    Chrome's modern cURL output puts cookies under `-b 'k=v; ...'` and uses `-H`
+    only for non-cookie headers. ytmusicapi's parser only reads `-H` lines, so
+    we normalize first. If the input does not look like a cURL invocation we
+    return it unchanged so a hand-typed header block still works.
+    """
+    text = raw.strip()
+    looks_like_curl = text.startswith("curl ") or " -H " in text or " -b " in text or "\n-H " in text or "\n-b " in text
+    if not looks_like_curl:
+        return raw
+
+    flat = text.replace("\\\n", " ").replace("\n", " ")
+    try:
+        tokens = shlex.split(flat)
+    except ValueError:
+        return raw
+
+    headers: list[tuple[str, str]] = []
+    seen: set[str] = set()
+    i = 0
+    while i < len(tokens):
+        tok = tokens[i]
+        if tok in ("-H", "--header") and i + 1 < len(tokens):
+            i += 1
+            name, sep, value = tokens[i].partition(":")
+            if sep and name.strip():
+                key = name.strip().lower()
+                seen.add(key)
+                headers.append((name.strip(), value.strip()))
+        elif tok in ("-b", "--cookie") and i + 1 < len(tokens):
+            i += 1
+            seen.add("cookie")
+            headers.append(("cookie", tokens[i].strip()))
+        i += 1
+
+    if not headers:
+        return raw
+
+    if "cookie" in seen and "x-goog-authuser" not in seen:
+        print(
+            "ytm_setup: x-goog-authuser missing from request; defaulting to 0 (first signed-in Google account). "
+            "Override by editing the headers file and adding `x-goog-authuser: <n>` if you use multiple accounts.",
+            file=sys.stderr,
+        )
+        headers.append(("x-goog-authuser", "0"))
+
+    return "\n".join(f"{k}: {v}" for k, v in headers) + "\n"
 
 
 def parse_args(argv: list[str]) -> argparse.Namespace:
@@ -49,11 +101,12 @@ def build_bundle(headers_raw: str) -> dict:
 
     import ytmusicapi
 
-    auth_json = ytmusicapi.setup(headers_raw=headers_raw)
+    normalized = normalize_curl_to_headers(headers_raw)
+    auth_json = ytmusicapi.setup(headers_raw=normalized)
     return {
         "auth_type": "browser",
         "auth_json": auth_json,
-        "headers_raw": headers_raw,
+        "headers_raw": normalized,
     }
 
 
