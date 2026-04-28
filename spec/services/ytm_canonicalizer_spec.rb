@@ -126,6 +126,24 @@ RSpec.describe YtmCanonicalizer do
     expect(SyncRun.last.status).to eq("success")
   end
 
+  it "skips playlists when ytmusicapi can't parse the response (e.g. podcast/episode playlists) and continues" do
+    podcast_playlist = { external_id: "RDPN", name: "New Episodes", description: nil, track_count: 0, owner_id: "owner" }
+    partial_client = instance_double("YtmClient", list_playlists: [ podcast_playlist, road_trip_playlist ], liked_tracks: [])
+    parse_error_msg = "'Unable to find 'musicPlaylistShelfRenderer' using path ['contents', 0, 'musicPlaylistShelfRenderer'] on {'musicShelfRenderer': {...}}"
+    allow(partial_client).to receive(:list_playlist_tracks).with(playlist_external_id: "RDPN")
+      .and_raise(helper_error(status: 0, message: parse_error_msg))
+    allow(partial_client).to receive(:list_playlist_tracks).with(playlist_external_id: "ytm:pl:1")
+      .and_return(road_trip_tracks)
+
+    expect {
+      described_class.call(user: user, service_account: service_account, client: partial_client)
+    }.not_to raise_error
+
+    expect(CanonicalPlaylist.where(user: user, name: "New Episodes")).to be_empty
+    expect(CanonicalPlaylist.where(user: user, name: "Road Trip")).to be_present
+    expect(SyncRun.last.status).to eq("success")
+  end
+
   it "still re-raises non-permission helper errors" do
     failing_client = instance_double("YtmClient", list_playlists: [ road_trip_playlist ], liked_tracks: [])
     allow(failing_client).to receive(:list_playlist_tracks)

@@ -52,8 +52,9 @@ class YtmCanonicalizer < ApplicationService
         rescue YtmHelperRunner::HelperError => e
           raise unless skippable_playlist_error?(e)
 
-          Rails.logger.warn("Skipping YTM playlist #{playlist_hash[:external_id]} (#{playlist_hash[:name].inspect}) - #{e.message}")
-          @progress.call("    ytm #{idx + 1}/#{total}: #{playlist_hash[:name]} — skipped (#{e.message[0, 60]})")
+          reason = describe_skip(e)
+          Rails.logger.warn("Skipping YTM playlist #{playlist_hash[:external_id]} (#{playlist_hash[:name].inspect}) - #{reason}: #{e.message[0, 160]}")
+          @progress.call("    ytm #{idx + 1}/#{total}: #{playlist_hash[:name]} — skipped (#{reason})")
           next
         end
       fetched_tracks += tracks.size
@@ -174,6 +175,21 @@ class YtmCanonicalizer < ApplicationService
     code = payload["error"].to_s
     message = payload["message"].to_s
 
-    status == 403 || %w[forbidden permission_denied].include?(code) || message.match?(/403|forbidden|permission/i)
+    return true if status == 403 || %w[forbidden permission_denied].include?(code) || message.match?(/403|forbidden|permission/i)
+    return true if message.match?(/Unable to find|musicPlaylistShelfRenderer|musicShelfRenderer/i)
+
+    false
+  end
+
+  def describe_skip(error)
+    payload = error.payload || {}
+    status = payload["status"].to_i
+    code = payload["error"].to_s
+    message = payload["message"].to_s
+
+    return "403 forbidden" if status == 403 || %w[forbidden permission_denied].include?(code) || message.match?(/403|forbidden|permission/i)
+    return "ytmusicapi parse error" if message.match?(/Unable to find|musicPlaylistShelfRenderer|musicShelfRenderer/i)
+
+    "helper error"
   end
 end
