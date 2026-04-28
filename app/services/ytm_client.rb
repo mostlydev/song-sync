@@ -5,6 +5,11 @@ class YtmClient
   SUPPORTS_LIKED_TRACKS = true
   SUPPORTS_PLAYLIST_CREATE = true
   SUPPORTS_BATCH_ADD = true
+  # YTM exposes the liked-songs library tab as a synthetic "LM" playlist in
+  # get_library_playlists(). It overlaps with get_liked_songs(), so we filter
+  # it here to avoid creating a duplicate non-liked canonical playlist;
+  # liked_tracks is the single source of truth for the liked surface.
+  LIBRARY_LIKED_ID = "LM"
 
   def initialize(service_account:, runner: YtmHelperRunner)
     @service_account = service_account
@@ -17,7 +22,9 @@ class YtmClient
 
   def list_playlists
     response = call_helper(command: "list_playlists")
-    Array(response["playlists"]).map { |p| symbolize_playlist(p) }
+    Array(response["playlists"])
+      .reject { |p| p["external_id"] == LIBRARY_LIKED_ID }
+      .map { |p| symbolize_playlist(p) }
   end
 
   def list_playlist_tracks(playlist_external_id:)

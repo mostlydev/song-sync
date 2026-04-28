@@ -15,6 +15,22 @@ RSpec.describe YtmClient do
       first = result.first
       expect(first).to include(:external_id, :name, :track_count)
     end
+
+    it "filters out the synthetic 'LM' library entry (handled separately by liked_tracks)" do
+      runner = class_double("YtmHelperRunner")
+      allow(runner).to receive(:call).and_return(
+        "playlists" => [
+          { "external_id" => "PL123", "name" => "Road Trip", "track_count" => 12 },
+          { "external_id" => "LM",    "name" => "Liked Music", "track_count" => 1859 },
+          { "external_id" => "PL456", "name" => "Coding", "track_count" => 8 }
+        ]
+      )
+      client = described_class.new(service_account: service_account, runner: runner)
+
+      ids = client.list_playlists.map { |p| p[:external_id] }
+
+      expect(ids).to eq(%w[PL123 PL456])
+    end
   end
 
   describe "#list_playlist_tracks" do
