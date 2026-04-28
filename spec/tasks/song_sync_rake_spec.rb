@@ -9,6 +9,7 @@ RSpec.describe "song_sync rake tasks" do
   after do
     %w[
       song_sync:run
+      song_sync:spotify_to_ytm
       song_sync:ytm_setup
       song_sync:canonicalize
       song_sync:review:list
@@ -71,6 +72,46 @@ RSpec.describe "song_sync rake tasks" do
       ).and_return(sync_run)
 
       expect { Rake::Task["song_sync:run"].invoke("local", "false", "10", "spotify", "ytm") }
+        .to output(/dry_run=false, max_additions=10, sources=spotify, targets=ytm/).to_stdout
+    end
+  end
+
+  describe "song_sync:spotify_to_ytm" do
+    it "runs a Spotify-source to YTM-target sync with the same safe defaults" do
+      user = User.local
+      sync_run = instance_double(SyncRun, id: 127, status: "success")
+
+      expect(SyncOrchestrator).to receive(:call).with(
+        hash_including(
+          user: user,
+          trigger: "manual",
+          dry_run: true,
+          max_additions_per_run: 200,
+          source_services: [ "spotify" ],
+          target_services: [ "ytm" ]
+        )
+      ).and_return(sync_run)
+
+      expect { Rake::Task["song_sync:spotify_to_ytm"].invoke("local") }
+        .to output(/SyncRun 127: success \(dry_run=true, max_additions=200, sources=spotify, targets=ytm\)/).to_stdout
+    end
+
+    it "forwards explicit live mode and cap" do
+      user = User.local
+      sync_run = instance_double(SyncRun, id: 128, status: "success")
+
+      expect(SyncOrchestrator).to receive(:call).with(
+        hash_including(
+          user: user,
+          trigger: "manual",
+          dry_run: false,
+          max_additions_per_run: 10,
+          source_services: [ "spotify" ],
+          target_services: [ "ytm" ]
+        )
+      ).and_return(sync_run)
+
+      expect { Rake::Task["song_sync:spotify_to_ytm"].invoke("local", "false", "10") }
         .to output(/dry_run=false, max_additions=10, sources=spotify, targets=ytm/).to_stdout
     end
   end

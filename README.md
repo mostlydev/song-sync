@@ -84,6 +84,18 @@ bin/rails 'song_sync:run[local,false,5]'
 
 `song_sync:run[local]` is a dry-run by default. Remote writes only happen when the second argument is the literal string `false`; any other value stays in dry-run mode. The third argument caps additions per service for that run and defaults to `200`.
 
+To do the first-stage Spotify → YouTube Music rollout only, use the safer directional task:
+
+```bash
+# Preview: create missing YTM playlists and add up to 10 Spotify-origin tracks, but write nothing.
+bin/rails 'song_sync:spotify_to_ytm[local,true,10]'
+
+# Live: perform up to 10 YTM additions/playlist creates.
+bin/rails 'song_sync:spotify_to_ytm[local,false,10]'
+```
+
+This canonicalizes both Spotify and YouTube Music so existing corresponding YTM playlists are detected, then writes only to YouTube Music. It does not write YTM-origin tracks back to Spotify.
+
 The current Spotify write path needs upgraded scopes. If an older Spotify token was created before playlist-write and user-library scopes were added, run `bin/rails 'song_sync:auth[local,spotify]'` again and replace the saved credentials.
 
 ## Review Queue

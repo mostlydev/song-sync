@@ -55,6 +55,18 @@ namespace :song_sync do
     )
   end
 
+  desc "Sync Spotify-origin likes/playlists to YouTube Music. Usage: rails song_sync:spotify_to_ytm[local,true,10]"
+  task :spotify_to_ytm, [ :user_ref, :dry_run, :max_additions ] => :environment do |_, args|
+    user = SongSyncTasks.resolve_user(args[:user_ref])
+    SongSyncTasks.run_sync!(
+      user: user,
+      dry_run_arg: args[:dry_run],
+      max_additions_arg: args[:max_additions],
+      source_services_arg: "spotify",
+      target_services_arg: "ytm"
+    )
+  end
+
   namespace :review do
     desc "List open match reviews for a user. Usage: rails song_sync:review:list[local]"
     task :list, [ :user_ref ] => :environment do |_, args|
