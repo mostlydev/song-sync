@@ -43,13 +43,15 @@ namespace :song_sync do
     end
   end
 
-  desc "Run sync for a user. Usage: rails song_sync:run[local,true,200]"
-  task :run, [ :user_ref, :dry_run, :max_additions ] => :environment do |_, args|
+  desc "Run sync for a user. Usage: rails song_sync:run[local,true,200,spotify,ytm]"
+  task :run, [ :user_ref, :dry_run, :max_additions, :source_services, :target_services ] => :environment do |_, args|
     user = SongSyncTasks.resolve_user(args[:user_ref])
     SongSyncTasks.run_sync!(
       user: user,
       dry_run_arg: args[:dry_run],
-      max_additions_arg: args[:max_additions]
+      max_additions_arg: args[:max_additions],
+      source_services_arg: args[:source_services],
+      target_services_arg: args[:target_services]
     )
   end
 
@@ -138,9 +140,11 @@ module SongSyncTasks
     abort "invalid YouTube Music auth bundle: #{e.reason}"
   end
 
-  def run_sync!(user:, dry_run_arg:, max_additions_arg:)
+  def run_sync!(user:, dry_run_arg:, max_additions_arg:, source_services_arg: nil, target_services_arg: nil)
     dry_run = dry_run_arg.to_s != "false"
     max_additions = max_additions_arg.presence&.to_i || 200
+    source_services = parse_services_arg(source_services_arg)
+    target_services = parse_services_arg(target_services_arg)
 
     progress = ->(msg) { $stdout.puts("[#{Time.current.strftime('%H:%M:%S')}] #{msg}"); $stdout.flush }
     sync_run = SyncOrchestrator.call(
@@ -148,10 +152,24 @@ module SongSyncTasks
       trigger: "manual",
       dry_run: dry_run,
       max_additions_per_run: max_additions,
+      source_services: source_services,
+      target_services: target_services,
       progress: progress
     )
-    puts "SyncRun #{sync_run.id}: #{sync_run.status} (dry_run=#{dry_run}, max_additions=#{max_additions})"
+    puts "SyncRun #{sync_run.id}: #{sync_run.status} (dry_run=#{dry_run}, max_additions=#{max_additions}, " \
+         "sources=#{format_services(source_services)}, targets=#{format_services(target_services)})"
     sync_run
+  end
+
+  def parse_services_arg(value)
+    services = value.to_s.split(",").map(&:strip).reject(&:blank?)
+    return nil if services.empty? || services == [ "all" ]
+
+    services
+  end
+
+  def format_services(services)
+    services.presence&.join(",") || "all"
   end
 
   def run_ytm_setup_script(headers_path: nil)

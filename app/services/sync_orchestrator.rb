@@ -5,11 +5,14 @@ class SyncOrchestrator < ApplicationService
   LIKED_EXTERNAL_ID = "liked"
   LIKED_NAME = "Liked Songs"
 
-  def initialize(user:, trigger: "manual", dry_run: false, max_additions_per_run: 200, clients: {}, progress: nil)
+  def initialize(user:, trigger: "manual", dry_run: false, max_additions_per_run: 200, source_services: nil,
+                 target_services: nil, clients: {}, progress: nil)
     @user = user
     @trigger = trigger
     @dry_run = dry_run
     @max_additions_per_run = max_additions_per_run
+    @requested_source_services = normalize_service_filter(source_services)
+    @requested_target_services = normalize_service_filter(target_services)
     @clients = clients
     @progress = progress || ->(_msg) { }
   end
@@ -23,7 +26,7 @@ class SyncOrchestrator < ApplicationService
 
   private
 
-  attr_reader :user, :trigger, :dry_run, :max_additions_per_run, :progress
+  attr_reader :user, :trigger, :dry_run, :max_additions_per_run, :source_services, :target_services, :progress
 
   def holder_id
     "sync-orchestrator-#{Process.pid}"
@@ -31,8 +34,9 @@ class SyncOrchestrator < ApplicationService
 
   def orchestrate
     sync_run = nil
+    accounts = scoped_accounts
     sync_run = SyncRun.create!(user: @user, trigger: @trigger, status: "running", started_at: Time.current)
-    accounts = active_accounts
+    @progress.call("→ scope sources=#{source_services.join(',')} targets=#{target_services.join(',')}")
     service_records = create_service_records(sync_run, accounts)
 
     accounts.each do |account|
@@ -49,6 +53,19 @@ class SyncOrchestrator < ApplicationService
 
   def active_accounts
     @user.service_accounts.where(service: SUPPORTED_SERVICES).order(:service).to_a
+  end
+
+  def scoped_accounts
+    accounts = active_accounts
+    account_services = accounts.map(&:service)
+    @source_services = @requested_source_services || account_services
+    @target_services = @requested_target_services || account_services
+
+    missing = (source_services | target_services) - account_services
+    raise ArgumentError, "missing service account(s): #{missing.join(', ')}" if missing.any?
+
+    read_services = source_services | target_services
+    accounts.select { |account| read_services.include?(account.service) }
   end
 
   def create_service_records(sync_run, accounts)
@@ -123,7 +140,9 @@ class SyncOrchestrator < ApplicationService
       end
 
     summary = {
-      services: service_records.map { |sr| [ sr.service, sr.status ] }.to_h
+      services: service_records.map { |sr| [ sr.service, sr.status ] }.to_h,
+      source_services: source_services,
+      target_services: target_services
     }
     sync_run.update!(status: overall, finished_at: Time.current, summary: summary)
   end
@@ -132,8 +151,15 @@ class SyncOrchestrator < ApplicationService
     @additions_by_service = Hash.new(0)
     @resolution_attempts_by_service = Hash.new(0)
     @llm_budgets_by_service = {}
+    failed_sources = source_services.reject { |service| service_records.fetch(service).status == "success" }
+    if failed_sources.any?
+      @progress.call("→ writes skipped (source canonicalization failed: #{failed_sources.join(',')})")
+      return
+    end
 
     accounts.each do |account|
+      next unless target_services.include?(account.service)
+
       service_record = service_records.fetch(account.service)
       next unless service_record.status == "success"
 
@@ -153,7 +179,7 @@ class SyncOrchestrator < ApplicationService
       @progress.call("    #{account.service} #{index}/#{total_playlists}: #{playlist.name} (#{playlist.canonical_tracks.count} tracks)")
       mapping, created_now = ensure_target_playlist(sync_run: sync_run, playlist: playlist, service: account.service, client: client)
       current_ids = created_now || mapping.nil? ? Set.new : current_target_canonical_track_ids(mapping: mapping, client: client)
-      missing_tracks = playlist.canonical_tracks.where.not(id: current_ids.to_a).to_a
+      missing_tracks = source_missing_tracks(playlist: playlist, current_ids: current_ids)
       write_missing_tracks(sync_run: sync_run, playlist: playlist, mapping: mapping, tracks: missing_tracks,
                            service: account.service, client: client)
     end
@@ -222,6 +248,16 @@ class SyncOrchestrator < ApplicationService
     tracks.filter_map do |track|
       TrackMapping.find_by(service: mapping.service, external_id: track[:external_id])&.canonical_track_id
     end.to_set
+  end
+
+  def source_missing_tracks(playlist:, current_ids:)
+    CanonicalTrack
+      .joins(:canonical_playlist_tracks)
+      .where(canonical_playlist_tracks: { canonical_playlist_id: playlist.id, source_service: source_services })
+      .where.not(id: current_ids.to_a)
+      .distinct
+      .order(:id)
+      .to_a
   end
 
   def write_missing_tracks(sync_run:, playlist:, mapping:, tracks:, service:, client:)
@@ -362,6 +398,16 @@ class SyncOrchestrator < ApplicationService
 
   def dry_run_rate_limit_error?(error)
     dry_run && error.respond_to?(:status) && error.status.to_i == 429
+  end
+
+  def normalize_service_filter(services)
+    values = Array(services).flat_map { |service| service.to_s.split(",") }.map(&:strip).reject(&:blank?)
+    return nil if values.empty? || values == [ "all" ]
+
+    unsupported = values - SUPPORTED_SERVICES
+    raise ArgumentError, "unsupported service(s): #{unsupported.join(', ')}" if unsupported.any?
+
+    values.uniq
   end
 
   def dry_run_rate_limited?(service)

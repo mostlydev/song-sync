@@ -1,5 +1,6 @@
 class CanonicalTrack < ApplicationRecord
   has_many :track_mappings, dependent: :destroy
+  has_many :canonical_playlist_tracks, dependent: :destroy
 
   serialize :metadata, coder: JSON
 

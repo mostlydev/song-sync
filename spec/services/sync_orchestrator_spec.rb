@@ -206,6 +206,36 @@ RSpec.describe SyncOrchestrator do
       expect(PlaylistMapping.where(service: "ytm", external_id: "yt:road")).to be_empty
     end
 
+    it "supports directional source-to-target writes without writing target-origin tracks back to itself" do
+      ytm_road_trip = { external_id: "yt:road-existing", name: "Road Trip", description: nil, track_count: 1, owner_id: "u" }
+      ytm_existing_track = { external_id: "yt:t:imagine", title: "Imagine", artist: "John Lennon", album: "Imagine",
+                             duration_ms: 183_000, isrc: nil, raw: { "id" => "yt:t:imagine" } }
+      allow(ytm_client).to receive(:list_playlists).and_return([ ytm_road_trip ])
+      allow(ytm_client).to receive(:list_playlist_tracks)
+        .with(playlist_external_id: "yt:road-existing")
+        .and_return([ ytm_existing_track ], [])
+      allow(ytm_client).to receive(:search_tracks) do |query:, **|
+        query.include?("Wonderwall") ? [ ytm_wonderwall ] : []
+      end
+      expect(spotify_client).not_to receive(:create_playlist)
+      expect(spotify_client).not_to receive(:add_tracks_to_playlist)
+      expect(spotify_client).not_to receive(:add_to_liked)
+      expect(ytm_client).not_to receive(:create_playlist)
+      expect(ytm_client).to receive(:add_tracks_to_playlist)
+        .with(playlist_external_id: "yt:road-existing", track_external_ids: [ "yt:t:wonderwall" ])
+        .and_return({ added: 1, duplicates: 0 })
+
+      call(source_services: [ "spotify" ], target_services: [ "ytm" ])
+
+      action = SyncAction.find_by!(service: "ytm", action_type: "add_track", status: "success")
+      expect(action.canonical_track.title).to eq("Wonderwall")
+      expect(SyncAction.where(service: "spotify")).to be_empty
+      expect(SyncRun.last.summary).to include(
+        "source_services" => [ "spotify" ],
+        "target_services" => [ "ytm" ]
+      )
+    end
+
     it "enforces max_additions_per_run per target service" do
       second_spotify_track = { external_id: "sp:t:2", title: "Live Forever", artist: "Oasis", album: "Definitely Maybe",
                                duration_ms: 276_000, isrc: nil, raw: { "id" => "sp:t:2" } }

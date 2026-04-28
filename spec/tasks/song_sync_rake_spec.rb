@@ -28,7 +28,7 @@ RSpec.describe "song_sync rake tasks" do
       ).and_return(sync_run)
 
       expect { Rake::Task["song_sync:run"].invoke("local") }
-        .to output(/SyncRun 123: success \(dry_run=true, max_additions=200\)/).to_stdout
+        .to output(/SyncRun 123: success \(dry_run=true, max_additions=200, sources=all, targets=all\)/).to_stdout
     end
 
     it "only performs live writes for literal false and forwards the cap" do
@@ -40,7 +40,7 @@ RSpec.describe "song_sync rake tasks" do
       ).and_return(sync_run)
 
       expect { Rake::Task["song_sync:run"].invoke("local", "false", "5") }
-        .to output(/dry_run=false, max_additions=5/).to_stdout
+        .to output(/dry_run=false, max_additions=5, sources=all, targets=all/).to_stdout
     end
 
     it "treats any dry_run value other than literal false as safe dry-run mode" do
@@ -52,7 +52,26 @@ RSpec.describe "song_sync rake tasks" do
       ).and_return(sync_run)
 
       expect { Rake::Task["song_sync:run"].invoke("local", "FALSE", "10") }
-        .to output(/dry_run=true, max_additions=10/).to_stdout
+        .to output(/dry_run=true, max_additions=10, sources=all, targets=all/).to_stdout
+    end
+
+    it "forwards source and target service filters" do
+      user = User.local
+      sync_run = instance_double(SyncRun, id: 126, status: "success")
+
+      expect(SyncOrchestrator).to receive(:call).with(
+        hash_including(
+          user: user,
+          trigger: "manual",
+          dry_run: false,
+          max_additions_per_run: 10,
+          source_services: [ "spotify" ],
+          target_services: [ "ytm" ]
+        )
+      ).and_return(sync_run)
+
+      expect { Rake::Task["song_sync:run"].invoke("local", "false", "10", "spotify", "ytm") }
+        .to output(/dry_run=false, max_additions=10, sources=spotify, targets=ytm/).to_stdout
     end
   end
 
