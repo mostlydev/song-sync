@@ -198,7 +198,9 @@ RSpec.describe SyncOrchestrator do
       second_spotify_track = { external_id: "sp:t:2", title: "Live Forever", artist: "Oasis", album: "Definitely Maybe",
                                duration_ms: 276_000, isrc: nil, raw: { "id" => "sp:t:2" } }
       allow(spotify_client).to receive(:list_playlist_tracks).and_return([ spotify_tracks.first, second_spotify_track ])
+      ytm_queries = []
       allow(ytm_client).to receive(:search_tracks) do |query:, **|
+        ytm_queries << query
         if query.include?("Live Forever")
           [ { external_id: "yt:t:live", title: "Live Forever", artist: "Oasis", duration_ms: 276_000, isrc: nil } ]
         else
@@ -214,6 +216,7 @@ RSpec.describe SyncOrchestrator do
 
       capped = SyncAction.find_by!(service: "ytm", status: "skipped", error_message: "max_additions_per_run cap reached")
       expect(capped.canonical_track.title).to eq("Live Forever")
+      expect(ytm_queries.none? { |query| query.include?("Live Forever") }).to be(true)
     end
 
     it "uses the liked-track write endpoint for liked pseudo-playlists" do

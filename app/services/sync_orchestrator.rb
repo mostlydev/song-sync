@@ -243,14 +243,15 @@ class SyncOrchestrator < ApplicationService
 
   def resolve_missing_tracks(sync_run:, playlist:, tracks:, service:, client:)
     tracks.filter_map do |track|
-      external_id = resolve_target_external_id(sync_run: sync_run, playlist: playlist, track: track, service: service, client: client)
-      next if external_id.nil?
-
       if @additions_by_service[service] >= max_additions_per_run
+        log_addition_cap_once(service)
         record_action(sync_run: sync_run, action_type: "add_track", service: service, playlist: playlist, track: track,
-                      external_id: external_id, status: "skipped", error_message: "max_additions_per_run cap reached")
+                      status: "skipped", error_message: "max_additions_per_run cap reached")
         next
       end
+
+      external_id = resolve_target_external_id(sync_run: sync_run, playlist: playlist, track: track, service: service, client: client)
+      next if external_id.nil?
 
       @additions_by_service[service] += 1
       [ track, external_id ]
@@ -317,5 +318,13 @@ class SyncOrchestrator < ApplicationService
   def llm_budget_for(service)
     @llm_budgets_by_service ||= {}
     @llm_budgets_by_service[service] ||= LlmBudget.new(max: Rails.configuration.anthropic.max_calls_per_sync)
+  end
+
+  def log_addition_cap_once(service)
+    @cap_logged_by_service ||= {}
+    return if @cap_logged_by_service[service]
+
+    @progress.call("    #{service}: max_additions_per_run=#{max_additions_per_run} reached; remaining tracks skipped without lookup")
+    @cap_logged_by_service[service] = true
   end
 end

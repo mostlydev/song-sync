@@ -19,10 +19,12 @@ class SpotifyClient
   SUPPORTS_BATCH_ADD = true
 
   BASE_URL = "https://api.spotify.com/v1"
+  MAX_RATE_LIMIT_RETRIES = 3
 
-  def initialize(service_account:, client_id: ENV["SPOTIFY_CLIENT_ID"])
+  def initialize(service_account:, client_id: ENV["SPOTIFY_CLIENT_ID"], sleep_proc: ->(duration) { sleep(duration) })
     @service_account = service_account
     @client_id = client_id
+    @sleep_proc = sleep_proc
   end
 
   def list_playlists
@@ -150,7 +152,22 @@ class SpotifyClient
   end
 
   def throttled_request(&block)
-    rate_limiter.throttle(&block)
+    attempts = 0
+
+    loop do
+      response = rate_limiter.throttle(&block)
+      return response unless response.status == 429 && attempts < MAX_RATE_LIMIT_RETRIES
+
+      attempts += 1
+      @sleep_proc.call(retry_after_seconds(response, attempts))
+    end
+  end
+
+  def retry_after_seconds(response, attempts)
+    header = response.headers["retry-after"] || response.headers["Retry-After"]
+    return header.to_f if header.to_s.match?(/\A\d+(\.\d+)?\z/)
+
+    attempts
   end
 
   def normalize_playlist(playlist)
