@@ -219,6 +219,23 @@ RSpec.describe SyncOrchestrator do
       expect(ytm_queries.none? { |query| query.include?("Live Forever") }).to be(true)
     end
 
+    it "uses max_additions_per_run as a dry-run lookup cap before remote resolution" do
+      second_spotify_track = { external_id: "sp:t:2", title: "Live Forever", artist: "Oasis", album: "Definitely Maybe",
+                               duration_ms: 276_000, isrc: nil, raw: { "id" => "sp:t:2" } }
+      allow(spotify_client).to receive(:list_playlist_tracks).and_return([ spotify_tracks.first, second_spotify_track ])
+      ytm_queries = []
+      allow(ytm_client).to receive(:search_tracks) do |query:, **|
+        ytm_queries << query
+        []
+      end
+
+      call(dry_run: true, max_additions_per_run: 1)
+
+      expect(ytm_queries).not_to be_empty
+      expect(ytm_queries.all? { |query| query.include?("Wonderwall") }).to be(true)
+      expect(ytm_queries.none? { |query| query.include?("Live Forever") }).to be(true)
+    end
+
     it "uses the liked-track write endpoint for liked pseudo-playlists" do
       spotify_like = { external_id: "sp:t:like1", title: "Hey Jude", artist: "The Beatles", album: "Single",
                        duration_ms: 431_000, isrc: nil, raw: { "id" => "sp:t:like1" } }

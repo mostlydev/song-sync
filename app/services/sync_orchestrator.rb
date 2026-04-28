@@ -126,6 +126,7 @@ class SyncOrchestrator < ApplicationService
 
   def write_services(sync_run:, accounts:, service_records:)
     @additions_by_service = Hash.new(0)
+    @resolution_attempts_by_service = Hash.new(0)
     @llm_budgets_by_service = {}
 
     accounts.each do |account|
@@ -242,20 +243,28 @@ class SyncOrchestrator < ApplicationService
   end
 
   def resolve_missing_tracks(sync_run:, playlist:, tracks:, service:, client:)
-    tracks.filter_map do |track|
-      if @additions_by_service[service] >= max_additions_per_run
+    resolved = []
+
+    tracks.each do |track|
+      if dry_run && @resolution_attempts_by_service[service] >= max_additions_per_run
+        log_dry_run_resolution_cap_once(service)
+        break
+      elsif @additions_by_service[service] >= max_additions_per_run
         log_addition_cap_once(service)
         record_action(sync_run: sync_run, action_type: "add_track", service: service, playlist: playlist, track: track,
                       status: "skipped", error_message: "max_additions_per_run cap reached")
         next
       end
 
+      @resolution_attempts_by_service[service] += 1
       external_id = resolve_target_external_id(sync_run: sync_run, playlist: playlist, track: track, service: service, client: client)
       next if external_id.nil?
 
       @additions_by_service[service] += 1
-      [ track, external_id ]
+      resolved << [ track, external_id ]
     end
+
+    resolved
   end
 
   def resolve_target_external_id(sync_run:, playlist:, track:, service:, client:)
@@ -326,5 +335,13 @@ class SyncOrchestrator < ApplicationService
 
     @progress.call("    #{service}: max_additions_per_run=#{max_additions_per_run} reached; remaining tracks skipped without lookup")
     @cap_logged_by_service[service] = true
+  end
+
+  def log_dry_run_resolution_cap_once(service)
+    @dry_run_cap_logged_by_service ||= {}
+    return if @dry_run_cap_logged_by_service[service]
+
+    @progress.call("    #{service}: dry-run lookup cap=#{max_additions_per_run} reached; remaining tracks skipped without lookup")
+    @dry_run_cap_logged_by_service[service] = true
   end
 end
