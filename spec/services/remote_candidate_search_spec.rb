@@ -11,7 +11,7 @@ RSpec.describe RemoteCandidateSearch do
     five_results = (1..5).map do |i|
       { external_id: "yt#{i}", title: "Wonderwall", artist: "Oasis", album: "Morning Glory", duration_ms: 258_000, isrc: nil }
     end
-    expect(target_client).to receive(:search_tracks).with(query: "Wonderwall (Remastered 2011) Oasis", limit: 20)
+    expect(target_client).to receive(:search_tracks).with(query: "Wonderwall (Remastered 2011) Oasis", limit: 10)
       .and_return(five_results)
 
     results = described_class.call(target_client: target_client, source_payload: source)
@@ -23,10 +23,10 @@ RSpec.describe RemoteCandidateSearch do
 
   it "falls back to stripped-parenthetical query when initial result count < 5" do
     allow(target_client).to receive(:search_tracks)
-      .with(query: "Wonderwall (Remastered 2011) Oasis", limit: 20)
+      .with(query: "Wonderwall (Remastered 2011) Oasis", limit: 10)
       .and_return([ { external_id: "yt1", title: "Wonderwall", artist: "Oasis", duration_ms: 258_000, isrc: nil } ])
     expect(target_client).to receive(:search_tracks)
-      .with(query: a_string_matching(/Wonderwall\s+Oasis/), limit: 20)
+      .with(query: a_string_matching(/Wonderwall\s+Oasis/), limit: 10)
       .and_return([ { external_id: "yt2", title: "Wonderwall", artist: "Oasis", duration_ms: 259_000, isrc: nil } ])
 
     results = described_class.call(target_client: target_client, source_payload: source)
@@ -36,10 +36,10 @@ RSpec.describe RemoteCandidateSearch do
 
   it "dedupes results by external_id when fallback overlaps with primary" do
     allow(target_client).to receive(:search_tracks)
-      .with(query: "Wonderwall (Remastered 2011) Oasis", limit: 20)
+      .with(query: "Wonderwall (Remastered 2011) Oasis", limit: 10)
       .and_return([ { external_id: "yt1", title: "Wonderwall", artist: "Oasis", duration_ms: 258_000, isrc: nil } ])
     allow(target_client).to receive(:search_tracks)
-      .with(query: a_string_matching(/Wonderwall\s+Oasis/), limit: 20)
+      .with(query: a_string_matching(/Wonderwall\s+Oasis/), limit: 10)
       .and_return([ { external_id: "yt1", title: "Wonderwall", artist: "Oasis", duration_ms: 258_000, isrc: nil } ])
 
     results = described_class.call(target_client: target_client, source_payload: source)

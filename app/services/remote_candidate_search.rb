@@ -1,8 +1,11 @@
 class RemoteCandidateSearch < ApplicationService
   FALLBACK_THRESHOLD = 5
+  # Spotify's /v1/search silently capped at 10 results despite docs claiming 50,
+  # so 10 is the lowest common denominator across services.
+  DEFAULT_LIMIT = 10
   PARENTHETICAL_RE = /\s*[\(\[][^\)\]]*[\)\]]/
 
-  def initialize(target_client:, source_payload:, limit: 20)
+  def initialize(target_client:, source_payload:, limit: DEFAULT_LIMIT)
     @target_client = target_client
     @source_payload = source_payload
     @limit = limit

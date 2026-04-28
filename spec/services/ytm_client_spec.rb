@@ -30,6 +30,21 @@ RSpec.describe YtmClient do
       tracks = client.liked_tracks
       expect(tracks).to be_an(Array)
     end
+
+    it "drops tracks whose external_id (videoId) is missing" do
+      runner = class_double("YtmHelperRunner")
+      allow(runner).to receive(:call).and_return(
+        "tracks" => [
+          { "external_id" => "vid1", "title" => "Real", "artist" => "A", "album" => nil, "duration_ms" => 1000, "isrc" => nil },
+          { "external_id" => nil,    "title" => "Lost", "artist" => "B", "album" => nil, "duration_ms" => 2000, "isrc" => nil }
+        ]
+      )
+      client = described_class.new(service_account: service_account, runner: runner)
+
+      tracks = client.liked_tracks
+
+      expect(tracks.map { |t| t[:external_id] }).to eq([ "vid1" ])
+    end
   end
 
   describe "#service_name" do

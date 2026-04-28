@@ -22,12 +22,12 @@ class YtmClient
 
   def list_playlist_tracks(playlist_external_id:)
     response = call_helper(command: "list_playlist_tracks", args: { playlist_id: playlist_external_id })
-    Array(response["tracks"]).map { |t| symbolize_track(t) }
+    drop_unsyncable(Array(response["tracks"]).map { |t| symbolize_track(t) }, source: "playlist=#{playlist_external_id}")
   end
 
   def liked_tracks
     response = call_helper(command: "liked_tracks")
-    Array(response["tracks"]).map { |t| symbolize_track(t) }
+    drop_unsyncable(Array(response["tracks"]).map { |t| symbolize_track(t) }, source: "liked")
   end
 
   def validate!
@@ -106,5 +106,13 @@ class YtmClient
       isrc: t["isrc"],
       raw: t
     }
+  end
+
+  def drop_unsyncable(tracks, source:)
+    keep, drop = tracks.partition { |t| t[:external_id].present? }
+    if drop.any?
+      Rails.logger.warn("YtmClient(#{source}) dropped #{drop.size} tracks with nil external_id (videoId)")
+    end
+    keep
   end
 end
