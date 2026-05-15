@@ -53,5 +53,5 @@ group :development, :test do
   gem "rubocop-rails-omakase", require: false
 end
 
-gem "faraday", "~> 2.9"
+gem "faraday", "~> 2.14"
 gem "faraday-retry", "~> 2.2"
